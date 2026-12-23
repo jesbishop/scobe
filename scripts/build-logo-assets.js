@@ -1,3 +1,10 @@
+// The logo and icons were replaced in December 2026 by hand-made files (scobe-logo-2026.svg, icon.svg, favicon.svg).
+// This script draws the old ones from scobe-logo-source.png, so it stops here instead of overwriting the new ones.
+if (!process.argv.includes('--old-logo')) {
+  console.error('This would bring back the old Scobe logo and icons. Run it with --old-logo if you really want that.')
+  process.exit(1)
+}
+
 const fs = require('fs')
 const path = require('path')
 const { PNG } = require('pngjs')

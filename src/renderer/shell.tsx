@@ -334,7 +334,7 @@ export function FileTabs({
   return (
     <header className="file-tabs">
       {activeId === '' && !newTabActive ? (
-        <div className="home-titlebar-profile"><button type="button" className="home-titlebar-logo" title="Scobe home" aria-label="Scobe home" aria-current="page" onClick={onHome}><VantaLogo height={13}/></button><button type="button" className="home-titlebar-search" title="Search" aria-label="Search files, folders, layers and history" onClick={()=>{window.dispatchEvent(new CustomEvent(OPEN_WORKSPACE_SEARCH,{detail:'All'}))}}><LuSearch size={15} strokeWidth={2}/></button></div>
+        <div className="home-titlebar-profile"><button type="button" className="home-titlebar-logo" title="Scobe home" aria-label="Scobe home" aria-current="page" onClick={onHome}><VantaLogo height={18}/></button><button type="button" className="home-titlebar-search" title="Search" aria-label="Search files, folders, layers and history" onClick={()=>{window.dispatchEvent(new CustomEvent(OPEN_WORKSPACE_SEARCH,{detail:'All'}))}}><LuSearch size={15} strokeWidth={2}/></button></div>
       ) : (
         <button type="button" className="file-tab home-tab" title="Recents" onClick={onHome}>
           <IconHome size={18} />
@@ -431,7 +431,6 @@ export function FileTabs({
       {IS_WEB && <button type="button" className="titlebar-get-snapshot" onClick={() => setGetSnapshot(true)}>Get Snapshot</button>}
       {getSnapshot && <GetSnapshotDialog onClose={() => setGetSnapshot(false)} />}
       {/* On Home the logo sits at the top left instead. */}
-      {!(activeId === '' && !newTabActive) && <VantaLogo plain height={12} className="titlebar-scobe-logo titlebar-history-logo"/>}
     </header>
   )
 }

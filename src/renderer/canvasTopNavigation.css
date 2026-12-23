@@ -894,13 +894,12 @@
 .home-file-context.home-file-menu > button.is-danger, .home-file-context.home-file-menu > button.is-danger svg { color: #e5484d; }
 .home-file-context.home-file-menu > button.is-danger:hover { background: #fdecec; }
 .home-file-menu-sep { display: block; height: 1px; margin: 5px 4px; background: #ececec; }
-.home-file-menu-logo { color: #111; }
+.home-file-menu-logo { color: var(--muted); }
 [data-theme='dark'] .home-file-context.home-file-menu { background: #2a2a2a; border-color: #3a3a3a; }
 [data-theme='dark'] .home-file-context.home-file-menu > button { color: #f2f2f2; }
 [data-theme='dark'] .home-file-context.home-file-menu > button svg { color: #bbb; }
 [data-theme='dark'] .home-file-context.home-file-menu > button:hover { background: #333; }
 [data-theme='dark'] .home-file-menu-sep { background: #3a3a3a; }
-[data-theme='dark'] .home-file-menu-logo { color: #f2f2f2; }
 
 /* ── Selected files bar ── */
 .home-select-bar { position: fixed; left: 50%; bottom: 24px; z-index: 1200; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 14px; border-radius: 12px; background: #1b1b1b; color: #fff; font-family: var(--font); font-size: 13px; box-shadow: 0 12px 32px rgba(0, 0, 0, .25); }
@@ -941,9 +940,9 @@
 [data-theme='dark'] .home-rename-input { color: #f2f2f2; }
 
 [data-theme='dark'] .paper-home .home-grid:not(.is-list-view) .home-file-preview::after { box-shadow: inset 0 0 0 4px #1f1f1f; }
-/* The Scobe logo on Home: white letters with the wordmark's own thin black outline (.scobe-wordmark), no extra outline here. */
+/* The Scobe logo on Home: solid, in the theme's muted grey. */
 .home-titlebar-logo, .home-titlebar-logo:hover, [data-theme='dark'] .home-titlebar-logo, [data-theme='dark'] .home-titlebar-logo:hover {
-  color: #ffffff; background: transparent;
+  color: var(--muted); background: transparent;
   filter: none;
 }
 /* The text under the Home tip illustrations, one step smaller. */
@@ -1187,12 +1186,6 @@
 [data-theme='dark'] img[src*='github.com/favicon'],
 [data-theme='dark'] img[src*='githubassets.com/favicons'],
 [data-theme='dark'] img[src*='domain=github.com'] { filter: invert(1) brightness(1.15); }
-/* Scobe wordmark: white letters with a black outline, in every theme and mode. */
-.scobe-wordmark { --logo-stroke: #000000; color: #ffffff !important;
-  filter: drop-shadow(.5px 0 0 var(--logo-stroke)) drop-shadow(-.5px 0 0 var(--logo-stroke)) drop-shadow(0 .5px 0 var(--logo-stroke)) drop-shadow(0 -.5px 0 var(--logo-stroke)); }
-.scobe-wordmark-fill { background-color: #ffffff; }
-/* Wordmark wrapper: anchors its letters without overriding where a placement class (e.g. the titlebar logo) puts it. */
-:where(.scobe-wordmark) { position: relative; }
 /* Tab size preference: the file tabs along the top (Medium is the default above). */
 html[data-tab-size='small'] .has-file-strip .file-tabs-list .file-tab { height: 24px; padding: 0 8px; gap: 5px; font-size: 11px; border-radius: 12px; }
 html[data-tab-size='small'] .has-file-strip .file-tabs-list .file-tab svg { width: 12px; height: 12px; }
@@ -1236,8 +1229,6 @@ html[data-tab-size='large'] .has-file-strip .file-tabs-list .file-tab svg { widt
 .rail-profile-more-btn:focus-visible { outline: 2px solid #304D7A; outline-offset: 2px; }
 /* the name, a size smaller */
 .paper-home .dashboard-rail-profile .rail-profile .rail-profile-name { font-size: 13px; line-height: 18px; }
-/* Scobe wordmark: a touch thicker outline */
-.scobe-wordmark { filter: drop-shadow(.75px 0 0 var(--logo-stroke)) drop-shadow(-.75px 0 0 var(--logo-stroke)) drop-shadow(0 .75px 0 var(--logo-stroke)) drop-shadow(0 -.75px 0 var(--logo-stroke)); }
 /* Folder back link ("← hello"): a real thin grey button */
 .paper-home .dashboard-breadcrumb { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border: 1px solid #dcdcdc; border-radius: 8px; background: #f0f0f0; color: #3a3a3a; font-size: 13px; transition: background-color .15s, border-color .15s; }
 .paper-home .dashboard-breadcrumb:hover { background: #e6e6e6; border-color: #cfcfcf; }
@@ -1267,7 +1258,7 @@ html[data-tab-size='large'] .has-file-strip .file-tabs-list .file-tab svg { widt
    The side panels keep starting below the bar. This only applies while both side panels are open. */
 .app.has-file-strip .file-tabs { box-sizing: border-box; padding-bottom: 9px; }
 .app.has-file-strip .file-tabs > .home-tab, .app.has-file-strip .file-tabs-list { height: 39px; }
-.app.has-file-strip .titlebar-history-logo { top: 13.5px; }
+.app.has-file-strip .titlebar-history-logo { top: 11.5px; color: var(--muted); }
 .app.has-file-strip .workspace-page { margin-top: -23.5px; -webkit-app-region: no-drag; }
 /* The bar stays above the page (z-index 500) but goes see-through, with the window painted the bar colour behind it,
    so the raised canvas shows through and keeps its normal layer (below the toolbar and pop-ups). Only the bar items take clicks. */
@@ -1282,4 +1273,5 @@ html[data-tab-size='large'] .has-file-strip .file-tabs-list .file-tab svg { widt
 .app.has-file-strip .workspace:has(.rightbar.is-collapsed) .workspace-page { margin-top: -9.5px; }
 /* Home: the logo block keeps its full-height white background, and its logo and search button sit on the same 19.5px line. */
 .app.is-home-view .home-titlebar-profile { height: 48px; margin-bottom: -9px; }
-.app.is-home-view .home-titlebar-profile > * { top: -4.5px; }
+/* The logo sits as far from the top of the window as from the left (17px); Search stays centred on it. */
+.app.is-home-view .home-titlebar-profile > * { top: 2px; }

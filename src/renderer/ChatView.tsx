@@ -347,7 +347,7 @@ function FreshChatGreeting() {
     timer = window.setTimeout(tick, 250)
     return () => window.clearTimeout(timer)
   }, [toolbar, reducedMotion])
-  return toolbar ? createPortal(<div className="chat-fresh-greeting"><img src="/favicon.svg" alt="" aria-hidden="true" /><h1 aria-label="Let’s make something."><span className="chat-greeting-typed" aria-hidden="true">{greetingText}</span></h1></div>, toolbar) : null
+  return toolbar ? createPortal(<div className="chat-fresh-greeting"><img src={`${import.meta.env.BASE_URL}favicon.svg`} alt="" aria-hidden="true" /><h1 aria-label="Let’s make something."><span className="chat-greeting-typed" aria-hidden="true">{greetingText}</span></h1></div>, toolbar) : null
 }
 
 export function ChatWorkspace({

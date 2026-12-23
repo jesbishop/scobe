@@ -2,7 +2,7 @@ import {SparkleIcon} from './lucideIcons'
 import { useId } from 'react'
 import type { CSSProperties, ReactNode, SVGProps } from 'react'
 import logoMarkUrl from './assets/vanta-mark.png'
-import logoWordmarkUrl from './assets/vanta-logo.png'
+import logoWordmarkUrl from './assets/scobe-logo-2026.svg'
 
 export type IconProps = SVGProps<SVGSVGElement> & { size?: number }
 
@@ -317,46 +317,29 @@ export function IconTextOnPath({ size = 20, ...props }: IconProps) {
   )
 }
 
-/** SCOBE wordmark — uses currentColor (black in light mode, white in dark). */
+/** The new logo is 316.7 x 105; its letters fill the top 85% and the square hangs below them. */
+const LOGO_ASPECT = 316.7 / 105
+const LOGO_LETTERS = 0.85
+
+/** Scobe wordmark, filled with currentColor. `height` is the height of the letters: the hanging square
+    overflows below, so the letters are what gets centred beside other items. */
 export function VantaLogo({
   height = 28,
   className,
-  style,
-  plain
+  style
 }: {
   height?: number
   className?: string
   style?: CSSProperties
-  /** The original solid wordmark in currentColor, without the white-letters-with-outline treatment. */
-  plain?: boolean
 }) {
-  const width = Math.round((height * 916) / 169)
-  if (plain) {
-    return <span role="img" aria-label="Scobe" className={className} style={{
-      width, height, display: 'inline-block', flex: 'none', backgroundColor: 'currentColor',
-      WebkitMaskImage: `url(${logoWordmarkUrl})`, maskImage: `url(${logoWordmarkUrl})`,
-      WebkitMaskRepeat: 'no-repeat', maskRepeat: 'no-repeat', WebkitMaskPosition: 'center', maskPosition: 'center',
-      WebkitMaskSize: 'contain', maskSize: 'contain', ...style
-    }} />
-  }
-  const maskStyle: CSSProperties = {
-    position: 'absolute',
-    inset: 0,
-    WebkitMaskImage: `url(${logoWordmarkUrl})`,
-    maskImage: `url(${logoWordmarkUrl})`,
-    WebkitMaskRepeat: 'no-repeat',
-    maskRepeat: 'no-repeat',
-    WebkitMaskPosition: 'center',
-    maskPosition: 'center',
-    WebkitMaskSize: 'contain',
-    maskSize: 'contain'
-  }
-  // White letters; the wrapper draws the outline around them in the theme's colour (`scobe-wordmark` in
-  // canvasTopNavigation.css / themeStyles.ts). A filter on the masked letters would be clipped, hence the wrapper.
-  return <span role="img" aria-label="Scobe" className={`scobe-wordmark${className ? ` ${className}` : ''}`}
-    style={{ display: 'inline-block', flex: 'none', width, height, ...style }}>
-    <span className="scobe-wordmark-fill" style={maskStyle} />
-  </span>
+  const full = height / LOGO_LETTERS
+  return <span role="img" aria-label="Scobe" className={className} style={{
+    width: full * LOGO_ASPECT, height: full, marginBottom: height - full,
+    display: 'inline-block', flex: 'none', backgroundColor: 'currentColor',
+    WebkitMaskImage: `url("${logoWordmarkUrl}")`, maskImage: `url("${logoWordmarkUrl}")`,
+    WebkitMaskRepeat: 'no-repeat', maskRepeat: 'no-repeat', WebkitMaskPosition: 'center', maskPosition: 'center',
+    WebkitMaskSize: 'contain', maskSize: 'contain', ...style
+  }} />
 }
 
 /** Favicon mark: S only (inherits currentColor). */

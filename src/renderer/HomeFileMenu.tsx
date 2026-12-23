@@ -26,7 +26,7 @@ export function FileMenuItems({ pinned, onRun, kind = 'file' }: { pinned: boolea
   // An archived file: the same menu, minus what needs the file open in the workspace; Restore takes Archive's place.
   if (kind === 'archived') return <>
     <div className="home-file-menu-label">File</div>
-    {item('Open', <>Edit in <VantaLogo plain height={9} className="home-file-menu-logo" /></>, PenLine)}
+    {item('Open', <>Edit in <VantaLogo height={10} className="home-file-menu-logo" /></>, PenLine)}
     {item('Open in new tab', 'Open in New Tab', AppWindow)}
     {item('Download', 'Download', Download)}
     <i className="home-file-menu-sep" />
@@ -38,7 +38,7 @@ export function FileMenuItems({ pinned, onRun, kind = 'file' }: { pinned: boolea
   </>
   return <>
     <div className="home-file-menu-label">File</div>
-    {item('Open', <>Edit in <VantaLogo plain height={9} className="home-file-menu-logo" /></>, PenLine)}
+    {item('Open', <>Edit in <VantaLogo height={10} className="home-file-menu-logo" /></>, PenLine)}
     {item('Open in new tab', 'Open in New Tab', AppWindow)}
     {item('Download', 'Download', Download)}
     {item('Duplicate', 'Duplicate', Copy)}

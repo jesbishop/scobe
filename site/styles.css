@@ -7,25 +7,25 @@
 }
 
 :root {
-  --ink: #dde3ea;
-  --ink-2: #c5ced8;
-  --muted: #808a96;
-  --soft: #636d7c;
-  --line: #3e4550;
-  --line-2: #4b5360;
-  --paper: #1d2127;
-  --wash: #23272e;
-  --wash-2: #2b3038;
-  --navy: #7fb3f2;
-  --navy-soft: rgba(80, 140, 230, 0.18);
+  --ink: #23272e;
+  --ink-2: #3d3d3d;
+  --muted: #737373;
+  --soft: #8d8d8d;
+  --line: #e5e5e5;
+  --line-2: #dedede;
+  --paper: #f5f5f5;
+  --wash: #e8e8e8;
+  --wash-2: #e8e8e8;
+  --navy: #23272e;
+  --navy-soft: rgba(35, 39, 46, 0.08);
   --maroon: #9b2c4a;
   --teal: #64b4a3;
   --font: 'Satoshi', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --mono: ui-monospace, 'SF Mono', 'Cascadia Code', Consolas, monospace;
   --radius: 16px;
   --max: 1100px;
-  --nav-h: 60px;
-  color-scheme: dark;
+  --nav-h: 52px;
+  color-scheme: light;
 }
 
 * { box-sizing: border-box; }
@@ -53,21 +53,21 @@ code { font-family: var(--mono); font-size: .88em; background: var(--wash); bord
 .nav-left, .nav-right { display: flex; align-items: center; height: 44px; }
 .nav-left { gap: 20px; }
 .wordmark { display: flex; align-items: center; height: 44px; }
-/* Solid white letters, no outline. */
+/* The logo, drawn as a mask and filled with the text colour set below. */
 .scobe-wordmark {
   position: relative;
   display: inline-block;
   flex: none;
   width: 76px;
   height: 14px;
-  color: #ffffff;
+  color: var(--ink);
 }
 .scobe-wordmark-fill {
   position: absolute;
   inset: 0;
-  background-color: #ffffff;
-  -webkit-mask-image: url(/scobe-wordmark.png);
-  mask-image: url(/scobe-wordmark.png);
+  background-color: currentColor;
+  -webkit-mask-image: url(/scobe-logo-2026.svg);
+  mask-image: url(/scobe-logo-2026.svg);
   -webkit-mask-repeat: no-repeat;
   mask-repeat: no-repeat;
   -webkit-mask-position: center;
@@ -75,7 +75,9 @@ code { font-family: var(--mono); font-size: .88em; background: var(--wash); bord
   -webkit-mask-size: contain;
   mask-size: contain;
 }
-.footer-logo.scobe-wordmark { width: 65px; height: 12px; }
+/* Logo sizes: top nav, then the closing box. The square hangs below the letters, so a small shift down centres the letters. */
+.nav .scobe-wordmark { width: 82px; height: 27.2px; top: 2px; color: var(--navy-dark); }
+.footer-logo.scobe-wordmark { width: 60px; height: 20px; top: 1.5px; color: #C2C2C9; }
 .nav-links { display: flex; align-items: center; }
 .nav-links a, .nav-text { display: inline-flex; align-items: center; height: 44px; padding: 0 10px; font-size: 14px; font-weight: 450; letter-spacing: .1px; line-height: 20px; color: var(--ink); white-space: nowrap; transition: opacity .15s ease; }
 .nav-links a:hover, .nav-text:hover, .nav-icon:hover { opacity: .6; }
@@ -122,6 +124,10 @@ h1 span, h2 span { display: block; color: var(--muted); }
 .media { position: relative; margin: 0; border: 1px solid var(--line-2); border-radius: 20px; background: var(--wash-2); overflow: hidden; box-shadow: 0 1px 2px rgba(0,0,0,.04), 0 24px 60px -30px rgba(0,0,0,.18); }
 .media-hero { margin-top: 64px; }
 .media-video { display: block; width: 100%; height: auto; }
+/* The recording has a dark line along its top edge and a pale one along the bottom; trim 2px off each. */
+.media-hero .media-video { margin: -2px 0; }
+/* The 10px-grid script pads blocks inline, which would leave a strip under the video. */
+.media-hero { min-height: 0 !important; }
 
 /* Mockup building blocks */
 .panel-title { font-size: 11px; color: var(--muted); margin: 14px 0 6px; font-weight: 500; }
@@ -231,7 +237,7 @@ h1 span, h2 span { display: block; color: var(--muted); }
   gap: 48px;
   font-size: 20px;
   font-weight: 600;
-  color: #c4c4c4;
+  color: var(--muted);
   letter-spacing: -0.01em;
   white-space: nowrap;
 }
@@ -241,15 +247,15 @@ h1 span, h2 span { display: block; color: var(--muted); }
   height: 36px;
   border: 0;
   border-radius: 999px;
-  background: #3a3a3a;
-  color: #f0f0f0;
+  background: var(--wash-2);
+  color: var(--ink);
   display: grid;
   place-items: center;
   cursor: pointer;
   flex: none;
   padding: 0;
 }
-.works-toggle:hover { background: #484848; }
+.works-toggle:hover { background: var(--line-2); }
 .works-toggle svg { display: block; fill: currentColor; }
 .works-marquee.is-playing .works-icon-play { display: none; }
 .works-marquee:not(.is-playing) .works-icon-pause { display: none; }
@@ -284,7 +290,7 @@ h1 span, h2 span { display: block; color: var(--muted); }
 .snap-src { width: 520px; }
 .price-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
 .price { position: relative; border: 1px solid #ececec; border-radius: 10px; padding: 12px; background: #fafafa; }
-.price.picked { outline: 2px solid var(--navy); outline-offset: 2px; background: rgba(48,77,122,.05); }
+.price.picked { outline: 2px solid var(--navy); outline-offset: 2px; background: rgba(35,39,46,.05); }
 .pick-label { position: absolute; top: -24px; left: -2px; font-style: normal; font-size: 10.5px; color: #fff; background: var(--navy); padding: 2px 7px; border-radius: 5px; font-family: var(--mono); }
 .snap-menu { position: absolute; top: 30px; left: calc(50% - 150px); width: 210px; background: #fff; border: 1px solid var(--line-2); border-radius: 12px; padding: 6px; box-shadow: 0 16px 40px -18px rgba(0,0,0,.35); z-index: 2; }
 .snap-menu p { display: flex; justify-content: space-between; align-items: center; font-size: 13px; padding: 8px 10px; border-radius: 8px; }
@@ -444,7 +450,7 @@ h1 span, h2 span { display: block; color: var(--muted); }
 .hero .cta-row { justify-content: center; gap: 10px; margin-top: 40px; }
 .cta-pill { height: 48px; padding: 0 22px; border-radius: 999px; font-size: 17px; font-weight: 560; gap: 8px; }
 .cta-soft { background: var(--wash); color: var(--ink); }
-.cta-soft:hover { background: var(--line); }
+.cta-soft:hover { background: var(--line-2); }
 @media (max-width: 600px) { .hero-sub br { display: none; } .hero { padding-top: 64px; } }
 @media (max-width: 900px) { .headline-break { display: none; } .hero .headline { text-wrap: balance; } }
 
@@ -456,7 +462,7 @@ h1 span, h2 span { display: block; color: var(--muted); }
 .glyph-cursor { width: .72em; height: .72em; margin: 0 -.12em 0 -.06em; vertical-align: -0.04em; }
 .glyph-cursor svg { display: block; width: 100%; height: 100%; }
 .glyph-langs { position: relative; width: 1.24em; height: .84em; margin: 0 .08em 0 .1em; vertical-align: -0.1em; }
-.lang { position: absolute; top: 50%; width: .8em; height: .8em; padding: .045em; background: #fff; border-radius: .1em; transform: translateY(-50%); }
+.lang { position: absolute; top: 50%; width: .8em; height: .8em; padding: .045em; background: var(--paper); border-radius: .1em; transform: translateY(-50%); }
 .lang svg { width: 100%; height: 100%; display: block; }
 .l1 { left: 0; z-index: 1; } .l2 { left: .22em; z-index: 2; } .l3 { left: .44em; z-index: 3; }
 
@@ -475,19 +481,20 @@ html, body { background: var(--paper); color: var(--ink); }
 .nav-cta, .button { background: var(--ink); color: var(--paper); }
 .nav-cta:hover, .button:hover { background: color-mix(in srgb, var(--ink) 88%, var(--paper)); }
 .cta-soft { background: var(--wash); color: var(--ink); }
-.cta-soft:hover { background: var(--line); }
+.cta-soft:hover { background: var(--line-2); }
 .hero .headline { color: var(--ink); }
 .hero-sub, .fs-title .fs-rest, .fs-copy p { color: var(--muted); }
 .fs-title, .fs-copy h3, .fs-link, .fs-icon { color: var(--ink); }
 .fs-video { background: var(--paper); }
 .footer { border-top-color: var(--line); color: var(--ink-2); }
 
-/* Site defaults to Scobe soft grey (dark-soft) theme. */
+/* Light (the default) is Scobe's Light default; dark is its soft grey theme, at the end of this file. */
 :root,
 html {
-  --ink: #dde3ea; --ink-2: #c5ced8; --muted: #808a96; --soft: #636d7c;
-  --line: #3e4550; --line-2: #4b5360; --paper: #1d2127; --wash: #23272e; --wash-2: #2b3038;
-  --navy: #7fb3f2; --navy-soft: rgba(80,140,230,.18); color-scheme: dark;
+  --ink: #23272e; --ink-2: #3d3d3d; --muted: #737373; --soft: #8d8d8d;
+  --line: #e5e5e5; --line-2: #dedede; --paper: #f5f5f5; --wash: #e8e8e8; --wash-2: #e8e8e8;
+  --navy: #23272e; --navy-soft: rgba(35,39,46,.08); color-scheme: light;
+  --navy-dark: #23272e; /* How it works box, bottom section, Download buttons; --ink (dark text) is the same colour */
 }
 
 /* ---------- Layout rhythm ----------
@@ -495,7 +502,7 @@ html {
 :root { --max: 1100px; }
 .section, .hero { max-width: 1100px; padding-left: 20px; padding-right: 20px; }
 .nav-inner { max-width: 1100px; padding: 0 20px; }
-.nav { height: 90px; } .nav.is-scrolled { height: 60px; }
+.nav { height: 60px; } .nav.is-scrolled { height: 52px; }
 .cards, .steps { gap: 20px; }
 .cards { margin-top: 20px; }
 .arch { max-width: 860px; }
@@ -503,8 +510,8 @@ html {
 .intro { margin-bottom: 0; padding-bottom: 60px; }
 .steps { margin-bottom: 0; } .media-ds { margin-top: 20px; }
 /* Nav: solid paper, no border. */
-.nav, .nav.is-scrolled { background: var(--paper); backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 0; border-bottom-color: transparent; }
-.nav.is-scrolled { border-bottom: 0; border-bottom-color: transparent; }
+.nav, .nav.is-scrolled { background: var(--paper); backdrop-filter: none; -webkit-backdrop-filter: none; border-bottom: 0; }
+
 
 /* ---------- Live browser section, from the selected design ----------
    A 30/36 paragraph (first sentence ink, the rest grey), 40px gap, then a 16:9 video beside a short note:
@@ -537,10 +544,10 @@ html {
 /* ---------- How it works (cycling cards for Scobe repositories) ---------- */
 .how {
   --how-card: #ffffff;
-  --how-ink: #171717;
-  --how-muted: #6b6b6b;
+  --how-ink: var(--navy-dark);
+  --how-muted: #737373;
   --how-accent: #7fb3f2;
-  --how-accent-deep: #304D7A;
+  --how-accent-deep: var(--navy-dark);
   --how-stage: #f7f7f7;
   --how-grid: #2b3038;
   position: relative;
@@ -548,7 +555,7 @@ html {
   width: min(1160px, calc(100% - 48px));
   margin: 88px auto 40px;
   padding: 28px 40px 56px;
-  background-color: #23272e;
+  background-color: var(--navy-dark);
   background-image:
     linear-gradient(var(--how-grid) 1px, transparent 1px),
     linear-gradient(90deg, var(--how-grid) 1px, transparent 1px);
@@ -556,7 +563,6 @@ html {
   background-position: -1px -1px;
   border-radius: 36px;
   overflow: visible;
-  box-shadow: 0 24px 60px rgba(0,0,0,.35);
 }
 .how-inner { position: relative; max-width: var(--max); margin: 0 auto; overflow: visible; }
 .how-title {
@@ -627,7 +633,7 @@ html {
   left: 0; top: 0;
   height: 3px;
   width: 0;
-  background: var(--how-accent-deep);
+  background: var(--how-accent); /* light blue: the navy would vanish against the box */
   border-radius: 0 2px 2px 0;
 }
 .how-card.is-active .how-progress {
@@ -787,8 +793,7 @@ html {
   position: relative;
   padding-left: 14px;
   font-size: 12px;
-  color: var(--how-ink);
-  opacity: .78;
+  color: var(--how-muted);
 }
 .how-setup-list li::before {
   content: '';
@@ -844,11 +849,11 @@ html {
 }
 .how-claude-corner button {
   margin-top: 2px;
-  color: rgba(23, 23, 23, .62);
+  color: var(--how-muted);
   font-size: 10px;
 }
 .how-claude-corner button:hover {
-  color: #171717;
+  color: var(--how-ink);
 }
 @keyframes how-claude-shoulder {
   0%, 100% { transform: rotate(0); }
@@ -997,16 +1002,21 @@ html {
   .how-card.is-active .how-progress { animation: none; width: 100%; }
 }
 
-/* ---------- Closing bubble: a rounded black card with a thin stroke and a fine grid (half the size of How it works) ---------- */
+/* ---------- Closing bubble: a rounded dark navy card with a thin stroke and a fine grid (half the size of How it works) ---------- */
 .closing-bubble {
+  /* This box stays dark on the light page, so it carries its own dark colours. */
+  --ink: #dde3ea; --ink-2: #c5ced8; --muted: #808a96; --line: #3e4550; --line-2: #4b5360;
+  --paper: var(--navy-dark); --wash: #23272e; --wash-2: #2b3038;
+  color: var(--ink);
+  color-scheme: dark;
   position: relative;
   box-sizing: border-box;
   width: min(1160px, calc(100% - 48px));
   margin: 88px auto 64px;
-  background-color: #000;
+  background-color: var(--navy-dark);
   background-image:
-    linear-gradient(#1a1c20 1px, transparent 1px),
-    linear-gradient(90deg, #1a1c20 1px, transparent 1px);
+    linear-gradient(#2b3038 1px, transparent 1px),
+    linear-gradient(90deg, #2b3038 1px, transparent 1px);
   background-size: 14px 14px;
   background-position: -1px -1px;
   border: 1px solid var(--line-2);
@@ -1023,7 +1033,7 @@ html {
 }
 
 /* The footer, a slim solid strip along the bottom of the closing box (no grid behind it). */
-.closing-bubble .footer { padding: 18px 40px; font-size: 13px; background: #000; color: #fff; border-radius: 0 0 35px 35px; }
+.closing-bubble .footer { padding: 18px 40px; font-size: 13px; background: var(--navy-dark); color: #fff; border-radius: 0 0 35px 35px; }
 .closing-bubble .footer .fine { color: #fff; }
 
 /* ---------- Page base: a darker band at the very bottom that the page lifts off ---------- */
@@ -1032,7 +1042,7 @@ html {
   position: relative;
   overflow: hidden;
   height: 34px;
-  background: #121418;
+  background: var(--navy-dark);
 }
 .page-base::before {
   content: '';
@@ -1048,3 +1058,48 @@ html {
   .page-base { height: 28px; }
   .page-base::before { height: 12px; border-radius: 0 0 12px 12px; }
 }
+
+/* ---------- Hero, side by side ----------
+   Wide screens: the headline and buttons on the left, canvas video on the right,
+   inside the same 1100px column as the sections below.
+   At 900px and below the hero keeps its stacked layout: text first, then the video. */
+@media (min-width: 901px) {
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.38fr);
+    column-gap: 36px;
+    align-items: center;
+    padding-top: clamp(56px, 6vw, 88px);
+  }
+  /* The page's 10px-grid script pads blocks inline, which would show as a strip under the video. */
+  .media-hero { grid-column: 2; grid-row: 1; margin-top: 0 !important; min-height: 0 !important; }
+  .hero-copy { grid-column: 1; grid-row: 1; align-items: flex-start; text-align: left; }
+  .hero .headline { font-size: clamp(34px, 3.75vw, 43px); line-height: 1.08; }
+  .hero-sub br { display: none; }
+  .hero-sub { margin-top: 20px; font-size: clamp(16px, 1.5vw, 17px); text-wrap: balance; }
+  .hero .cta-row { justify-content: flex-start; flex-wrap: nowrap; gap: 8px; margin-top: 28px; }
+  .hero .cta-pill { height: 42px; padding: 0 15px; font-size: 15px; white-space: nowrap; }
+}
+
+/* Download buttons (top nav and hero) in the same dark navy as the How it works box. */
+.nav-cta, .hero .button.js-download { background: var(--navy-dark); color: #fff; }
+.nav-cta:hover, .hero .button.js-download:hover { background: color-mix(in srgb, var(--navy-dark) 88%, var(--paper)); }
+
+/* ---------- Light and dark ----------
+   The sun/moon button in the top nav sets data-theme-mode on <html>. Dark uses the app's Soft dark (dark-soft) colours. */
+.theme-toggle { padding: 0; border: 0; background: none; cursor: pointer; }
+.theme-toggle:focus-visible { outline: 2px solid var(--navy); outline-offset: -4px; border-radius: 12px; }
+.theme-sun, html[data-theme-mode='dark'] .theme-moon { display: none; }
+html[data-theme-mode='dark'] .theme-sun { display: block; }
+@media (max-width: 360px) { .nav-right .nav-icon { width: 38px; } .nav-cta { padding: 0 14px; } }
+
+html[data-theme-mode='dark'] {
+  --ink: #dde3ea; --ink-2: #c5ced8; --muted: #808a96; --soft: #636d7c;
+  --line: #3e4550; --line-2: #4b5360; --paper: #1d2127; --wash: #2b3038; --wash-2: #2b3038;
+  --navy: #7fb3f2; --navy-soft: rgba(80,140,230,.18); color-scheme: dark;
+}
+html[data-theme-mode='dark'] .nav .scobe-wordmark { color: var(--ink); }
+html[data-theme-mode='dark'] .nav-cta, html[data-theme-mode='dark'] .hero .button.js-download { background: var(--ink); color: #1d2127; }
+html[data-theme-mode='dark'] .nav-cta:hover, html[data-theme-mode='dark'] .hero .button.js-download:hover { background: #ffffff; }
+/* The dark boxes are close to the dark page, so How it works gets the same thin edge the bottom box has. */
+html[data-theme-mode='dark'] .how { box-shadow: 0 0 0 1px var(--line); }
