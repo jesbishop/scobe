@@ -9,7 +9,8 @@ import { syncComponentInstances } from '../shared/componentInstances'
 import { reflowAutoLayout } from '../shared/layoutEngine'
 import { DesktopOnlyError, desktopOnly, installDesktopOnlyGuards } from './desktopOnly'
 import * as live from './livePages'
-import { readValue, writeValue } from './store'
+import { OpenFiles } from '../shared/openFiles'
+import { listKeys, readValue, removeValue, writeValue } from './store'
 import { importLocal, importRepository, listGitLabRepositories, listGithubRepositories } from './repoImport'
 import { looksLikeHtml, snapshotHtml } from './htmlSnapshot'
 
@@ -36,6 +37,7 @@ const events = {
   status: channel<ChromeStatus>(),
   needLayout: channel<void>(),
   workspace: channel<Workspace>(),
+  saveState: channel<string>(),
   inspect: channel<InspectInfo | null>(),
   snapshot: channel<SnapshotEvent>(),
   agent: channel<AgentEvent>(),
@@ -61,6 +63,20 @@ const frames = new Map<string, BrowserFrame>()
 /** Per-tab history, since a cross-origin frame's own history can't be read. */
 const histories = new Map<string, { entries: string[]; index: number }>()
 const sidebarPages = new Map<string, PageState>()
+/** Each open file has a record of its own beside the workspace, as in the desktop app. */
+const FILE_KEY = 'file:'
+const openFiles = new OpenFiles(
+  {
+    read: id => readValue(FILE_KEY + id),
+    write: (id, doc) => writeValue(FILE_KEY + id, doc),
+    remove: id => removeValue(FILE_KEY + id),
+    list: async () => (await listKeys(FILE_KEY)).map(key => key.slice(FILE_KEY.length))
+  },
+  {
+    get: () => ({ design, pages, activePageId }),
+    set: content => { design = content.design; pages = content.pages; activePageId = content.activePageId }
+  }
+)
 
 function workspaceSnapshot(): Workspace {
   return {
@@ -78,23 +94,43 @@ function workspaceSnapshot(): Workspace {
     })),
     design,
     pages,
-    activePageId
+    activePageId,
+    ...openFiles.snapshot()
   }
 }
 
 let saveTimer: number | undefined
+let saveWaitingSince = 0
+let saveFailed = false
 let saveChain: Promise<void> = Promise.resolve()
+/** False until the saved work has been read, and for good if it can't be: saving then would wipe it. */
+let canSave = false
 function flushSave(): Promise<void> {
   if (saveTimer !== undefined) window.clearTimeout(saveTimer)
   saveTimer = undefined
-  const snapshot = workspaceSnapshot()
-  const run = () => writeValue(WORKSPACE_KEY, snapshot).catch(error => console.error('[scobe web] save failed', error))
+  if (!canSave) return Promise.resolve()
+  const snapshot = workspaceSnapshot(), files = openFiles.flush()
+  files.catch(() => {}) // reported below
+  const run = async () => {
+    const results = await Promise.allSettled([files, writeValue(WORKSPACE_KEY, snapshot)])
+    const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+    if (failed) {
+      console.error('[scobe web] save failed', failed.reason)
+      const full = (failed.reason as DOMException | undefined)?.name === 'QuotaExceededError'
+      events.saveState.emit(full ? 'Your browser’s storage is full, so Scobe can’t save your latest changes.' : 'Scobe can’t save your latest changes.')
+      window.setTimeout(scheduleSave, 5000)
+    } else if (saveFailed) events.saveState.emit('')
+    saveFailed = Boolean(failed)
+  }
   saveChain = saveChain.then(run, run)
   return saveChain
 }
 function scheduleSave(): void {
   if (saveTimer !== undefined) window.clearTimeout(saveTimer)
-  saveTimer = window.setTimeout(() => void flushSave(), 400)
+  else saveWaitingSince = Date.now()
+  // The page is going away: there may be no later.
+  if (document.visibilityState === 'hidden') { void flushSave(); return }
+  saveTimer = window.setTimeout(() => void flushSave(), Math.max(0, Math.min(400, saveWaitingSince + 3000 - Date.now())))
 }
 window.addEventListener('pagehide', () => { if (saveTimer !== undefined) void flushSave() })
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer !== undefined) void flushSave() })
@@ -102,11 +138,10 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 const loaded: Promise<void> = (async () => {
   try {
     const saved = await readValue<Workspace>(WORKSPACE_KEY)
+    await openFiles.restore(saved?.camera ? saved : null)
+    canSave = true
     if (!saved?.camera) return
     camera = saved.camera
-    design = Array.isArray(saved.design) ? saved.design.filter(node => node && node.id && node.type) : []
-    pages = saved.pages?.length ? saved.pages : [{ ...DEFAULT_PAGE }]
-    activePageId = saved.activePageId || pages[0].id
     // Browser frames saved before live browsers were turned off are dropped on the next save.
     for (const browser of LIVE_BROWSERS ? saved.browsers || [] : []) {
       const tabs = browser.tabs?.length ? browser.tabs : [{ id: browser.activeTabId || crypto.randomUUID(), url: DEFAULT_URL }]
@@ -125,6 +160,7 @@ const loaded: Promise<void> = (async () => {
     }
   } catch (error) {
     console.error('[scobe web] could not load the saved workspace', error)
+    if (!canSave) window.setTimeout(() => events.saveState.emit('Scobe couldn’t read your saved work, so it isn’t saving. Reload the page to try again.'), 1000)
   }
 })()
 
@@ -393,7 +429,8 @@ const api: VantaApi = {
     await loaded
     return design
   },
-  setDesign: async nodes => {
+  setDesign: async (nodes, fileId) => {
+    if (fileId && fileId !== openFiles.activeId) return design
     // Like the desktop app, the renderer's layout is kept as is (it already flowed these layers).
     design = Array.isArray(nodes) ? nodes : []
     scheduleSave()
@@ -405,8 +442,40 @@ const api: VantaApi = {
     scheduleSave()
     return design
   },
+  activateFile: async (meta, content) => {
+    await loaded
+    openFiles.activate(meta, content).catch(() => {}) // flushSave reports it and tries again
+    void flushSave()
+  },
+  saveFile: async (meta, content) => {
+    await loaded
+    openFiles.save(meta, content).catch(() => {})
+    scheduleSave()
+  },
+  loadFile: id => openFiles.load(id),
+  closeFile: async id => {
+    await openFiles.close(id)
+    scheduleSave()
+  },
+  setOpenFiles: async files => {
+    await loaded
+    openFiles.setFiles(files)
+    scheduleSave()
+  },
+  onFlush: handler => {
+    // Runs before the save listeners above, so an edit made a moment ago is included.
+    const leaving = () => { if (document.visibilityState === 'hidden') handler() }
+    window.addEventListener('pagehide', handler, true)
+    document.addEventListener('visibilitychange', leaving, true)
+    return () => {
+      window.removeEventListener('pagehide', handler, true)
+      document.removeEventListener('visibilitychange', leaving, true)
+    }
+  },
+  onSaveState: handler => events.saveState.on(handler),
   screenshotBrowser: () => Promise.reject(liveOnly('Capturing a live site')),
-  setPages: async (next, nextActive) => {
+  setPages: async (next, nextActive, fileId) => {
+    if (fileId && fileId !== openFiles.activeId) return
     pages = Array.isArray(next) && next.length ? next : [{ ...DEFAULT_PAGE }]
     activePageId = pages.some(page => page.id === nextActive) ? nextActive : pages[0].id
     scheduleSave()

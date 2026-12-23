@@ -26,9 +26,28 @@ export async function readValue<T>(key: string): Promise<T | undefined> {
   })
 }
 
+export async function removeValue(key: string): Promise<void> {
+  await change(store => store.delete(key))
+}
+
+export async function listKeys(prefix: string): Promise<string[]> {
+  const store = (await db()).transaction(STORE, 'readonly').objectStore(STORE)
+  return new Promise<string[]>((resolve, reject) => {
+    const request = store.getAllKeys()
+    request.onsuccess = () => resolve(request.result.map(String).filter(key => key.startsWith(prefix)))
+    request.onerror = () => reject(request.error)
+  })
+}
+
 export async function writeValue(key: string, value: unknown): Promise<void> {
+  await change(store => store.put(value, key))
+}
+
+async function change(work: (store: IDBObjectStore) => void): Promise<void> {
   const transaction = (await db()).transaction(STORE, 'readwrite')
-  transaction.objectStore(STORE).put(value, key)
+  work(transaction.objectStore(STORE))
+  // Without this, a save started while the page is closing is thrown away.
+  transaction.commit()
   await new Promise<void>((resolve, reject) => {
     transaction.oncomplete = () => resolve()
     transaction.onerror = () => reject(transaction.error)

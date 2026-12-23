@@ -9,7 +9,7 @@ let database:Promise<IDBDatabase>|undefined
 function db(){return database??=new Promise<IDBDatabase>((resolve,reject)=>{const req=indexedDB.open('scobe-closed-files',1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('files'))req.result.createObjectStore('files',{keyPath:'id'})};req.onsuccess=()=>resolve(req.result);req.onerror=()=>{database=undefined;reject(req.error)}})}
 export async function saveClosedFile(record:ClosedFileRecord):Promise<ClosedFileSummary[]>{
  const snapshot=structuredClone(record),database=await db()
- await new Promise<void>((resolve,reject)=>{const tx=database.transaction('files','readwrite');tx.objectStore('files').put(snapshot);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('Could not save closed file'))})
+ await new Promise<void>((resolve,reject)=>{const tx=database.transaction('files','readwrite',{durability:'strict'});tx.objectStore('files').put(snapshot);tx.oncomplete=()=>resolve();tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error||new Error('Could not save closed file'))})
  const previous=readClosedFiles(),all=[{id:record.id,name:record.file.name,closedAt:record.closedAt,nodeCount:record.nodes.length},...previous.filter(f=>f.id!==record.id)],next=all.slice(0,LIMIT)
  localStorage.setItem(INDEX,JSON.stringify(next))
  if(all.length>LIMIT){const tx=database.transaction('files','readwrite');for(const old of all.slice(LIMIT))tx.objectStore('files').delete(old.id)}

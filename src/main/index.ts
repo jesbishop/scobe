@@ -20,7 +20,8 @@ import { join, relative, isAbsolute } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { chromeHost } from './chrome'
 import { addDesign, getDesign, onDesignChange, setDesign, storeRendererDesign } from './designStore'
-import { loadWorkspace, saveWorkspace } from './workspace'
+import { fileStorage, loadWorkspace, saveWorkspace } from './workspace'
+import { OpenFiles, type FileContent } from '../shared/openFiles'
 import { loadEnv } from './env'
 import { agentStatus, runAgent, setAgentKey } from './agent'
 import { pickChatAttachments } from './chatAttachments'
@@ -70,6 +71,7 @@ import {
   type InspectInfo,
   type LayoutSyncItem,
   type McpStatus,
+  type OpenFileMeta,
   type Workspace
 } from '../shared/types'
 import type { SnapshotEvent } from '../shared/snapshot'
@@ -92,6 +94,28 @@ let mainWindow: BrowserWindow | null = null
 let workspaceFile = ''
 let saveTimer: NodeJS.Timeout | null = null
 let quitting = false
+/** Everything is saved (or you chose to leave anyway), so nothing should hold the app open any more. */
+let readyToLeave = false
+let saveWaitingSince = 0
+let retryTimer: NodeJS.Timeout | null = null
+let saveFailed = false
+const openFiles = new OpenFiles(
+  {
+    read: (id) => fileStorage(filesFolder()).read(id),
+    write: (id, doc) => fileStorage(filesFolder()).write(id, doc),
+    remove: (id) => fileStorage(filesFolder()).remove(id),
+    list: () => fileStorage(filesFolder()).list()
+  },
+  {
+    get: () => ({ design: getDesign(), pages, activePageId }),
+    set: (content) => {
+      pages = content.pages
+      activePageId = content.activePageId
+      storeRendererDesign(content.design)
+    }
+  }
+)
+const filesFolder = () => join(app.getPath('userData'), 'files')
 let agentRunning = false
 
 function emptyTab(id: string, url: string): BrowserTab {
@@ -123,15 +147,56 @@ function workspaceSnapshot(): Workspace {
     })),
     design: getDesign(),
     pages,
-    activePageId
+    activePageId,
+    ...openFiles.snapshot()
   }
 }
 
 function scheduleSave(): void {
+  if (quitting) return
   if (saveTimer) clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => {
-    void saveWorkspace(workspaceFile, workspaceSnapshot())
-  }, 400)
+  else saveWaitingSince = Date.now()
+  // Wait for a pause, but never longer than 3 seconds: a crash in the middle of steady work should lose very little.
+  const wait = Math.max(0, Math.min(400, saveWaitingSince + 3000 - Date.now()))
+  saveTimer = setTimeout(() => void saveNow(), wait)
+}
+
+/** Save every open file. Resolves to an error message if something couldn't be saved (the last good save is kept). */
+async function saveNow(): Promise<string> {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = null
+  const results = await Promise.allSettled([openFiles.flush(), saveWorkspace(workspaceFile, workspaceSnapshot())])
+  const failed = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
+  const code = (failed?.reason as NodeJS.ErrnoException | undefined)?.code
+  const message = !failed ? ''
+    : code === 'ENOSPC' ? 'Your disk is full, so Scobe can’t save your latest changes.'
+    : 'Scobe can’t save your latest changes.'
+  if (failed) console.warn('[scobe] save failed', failed.reason)
+  if (message || saveFailed) sendToWindow('vanta:save-state', message)
+  saveFailed = Boolean(message)
+  if (retryTimer) clearTimeout(retryTimer)
+  retryTimer = message && !quitting ? setTimeout(() => void saveNow(), 5000) : null
+  return message
+}
+
+function sendToWindow(channel: string, ...args: unknown[]): void {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, ...args)
+}
+
+/** The canvas hands over edits after a short pause; ask for the last ones before closing. */
+function collectLastEdits(): Promise<void> {
+  const contents = mainWindow && !mainWindow.isDestroyed() ? mainWindow.webContents : null
+  if (!contents || contents.isCrashed() || contents.isLoadingMainFrame()) return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      ipcMain.removeListener('vanta:flushed', done)
+      resolve()
+    }
+    const timer = setTimeout(done, 3000)
+    ipcMain.once('vanta:flushed', done)
+    contents.send('vanta:flush')
+  })
 }
 
 function mergeChromeState(): BrowserFrame[] {
@@ -512,6 +577,13 @@ function createWindow(): BrowserWindow {
   win.on('restore', () => {
     win.webContents.send('vanta:need-layout')
   })
+  win.on('close', (event) => {
+    // Closing the window goes through the same careful save as quitting.
+    if (readyToLeave) return
+    event.preventDefault()
+    if (process.platform !== 'darwin') app.quit()
+    else void collectLastEdits().then(saveNow).then((problem) => { if (!problem || confirmUnsaved(problem) === 'leave') win.destroy() })
+  })
   win.on('show', () => win.webContents.send('vanta:need-layout'))
   win.on('hide', () => {
     void chromeHost.hideAll()
@@ -744,10 +816,30 @@ function registerIpc(): void {
     scheduleSave()
   })
   ipcMain.handle('vanta:getDesign', () => getDesign())
-  ipcMain.handle('vanta:setDesign', (_event, next: DesignNode[]) => {
+  ipcMain.handle('vanta:setDesign', (_event, next: DesignNode[], fileId?: string) => {
+    // A late save from a file that has since left the canvas must not land in the one that replaced it.
+    if (fileId && fileId !== openFiles.activeId) return getDesign()
     storeRendererDesign(Array.isArray(next) ? next : [])
     scheduleSave()
     return getDesign()
+  })
+  ipcMain.handle('vanta:activateFile', (_event, meta: OpenFileMeta, content: FileContent) => {
+    const saved = openFiles.activate(meta, content)
+    saved.catch(() => {}) // saveNow reports it and tries again
+    void saveNow()
+  })
+  ipcMain.handle('vanta:saveFile', (_event, meta: OpenFileMeta, content: Partial<FileContent>) => {
+    openFiles.save(meta, content).catch(() => {})
+    scheduleSave()
+  })
+  ipcMain.handle('vanta:loadFile', (_event, id: string) => openFiles.load(id))
+  ipcMain.handle('vanta:closeFile', async (_event, id: string) => {
+    await openFiles.close(id)
+    scheduleSave()
+  })
+  ipcMain.handle('vanta:setOpenFiles', (_event, files: OpenFileMeta[]) => {
+    openFiles.setFiles(Array.isArray(files) ? files : [])
+    scheduleSave()
   })
   ipcMain.handle('vanta:addDesign', (_event, node: DesignNode) => {
     addDesign(node)
@@ -771,7 +863,8 @@ function registerIpc(): void {
     if (!tabId) throw new Error(`Browser tab not found: ${id || '(empty)'}`)
     return chromeHost.screenshot(tabId, { skipIdle: true })
   })
-  ipcMain.handle('vanta:setPages', (_event, next: DesignPage[], nextActive: string) => {
+  ipcMain.handle('vanta:setPages', (_event, next: DesignPage[], nextActive: string, fileId?: string) => {
+    if (fileId && fileId !== openFiles.activeId) return
     pages = Array.isArray(next) && next.length ? next : [{ ...DEFAULT_PAGE }]
     activePageId = pages.some((page) => page.id === nextActive) ? nextActive : pages[0].id
     scheduleSave()
@@ -1130,12 +1223,17 @@ app.whenReady().then(async () => {
   allowMicrophone()
   loadEnv()
   workspaceFile = join(app.getPath('userData'), 'workspace.json')
-  const saved = await loadWorkspace(workspaceFile)
-  if (saved) {
-    camera = saved.camera
-    pages = saved.pages?.length ? saved.pages : [{ ...DEFAULT_PAGE }]
-    activePageId = saved.activePageId || pages[0].id
-    setDesign(saved.design || [])
+  let saved: Workspace | null
+  try {
+    saved = await loadWorkspace(workspaceFile)
+    if (saved) camera = saved.camera
+    setDesign((await openFiles.restore(saved)).design)
+  } catch (error) {
+    // Starting with an empty canvas would save over work that is still there.
+    console.error('[scobe] could not read the saved work', error)
+    dialog.showErrorBox('Scobe can’t open your saved work', 'Another program may be using it. Nothing has been changed. Close other programs that might be reading your files, then open Scobe again.')
+    app.exit(1)
+    return
   }
   registerIpc()
   mainWindow = createWindow()
@@ -1151,7 +1249,7 @@ app.whenReady().then(async () => {
     mainWindow?.webContents.send('vanta:snapshot', event)
   })
   onDesignChange((nodes) => {
-    mainWindow?.webContents.send('vanta:design', nodes)
+    sendToWindow('vanta:design', nodes, openFiles.activeId)
     scheduleSave()
   })
   onBuildEvent((event: BuildEvent) => {
@@ -1225,11 +1323,39 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
+function confirmUnsaved(problem: string): 'retry' | 'leave' | 'stay' {
+  const options = {
+    type: 'warning' as const,
+    message: problem,
+    detail: 'Your last complete save is safe. If you quit now, anything you changed since then is lost.',
+    buttons: ['Try again', 'Keep Scobe open', 'Quit without saving'],
+    defaultId: 0,
+    cancelId: 1,
+    noLink: true
+  }
+  const choice = mainWindow && !mainWindow.isDestroyed() ? dialog.showMessageBoxSync(mainWindow, options) : dialog.showMessageBoxSync(options)
+  return choice === 0 ? 'retry' : choice === 2 ? 'leave' : 'stay'
+}
+
 app.on('before-quit', (event) => {
-  if (quitting) return
+  if (readyToLeave || !isPrimary) return
   event.preventDefault()
+  if (quitting) return
   quitting = true
   void (async () => {
+    // Save first, while everything is still running, so quitting can be called off if it doesn't work.
+    await collectLastEdits()
+    for (let problem = await saveNow(); problem; problem = await saveNow()) {
+      const choice = confirmUnsaved(problem)
+      if (choice === 'leave') break
+      if (choice === 'stay') {
+        quitting = false
+        scheduleSave()
+        return
+      }
+    }
+    readyToLeave = true
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.hide()
     try {
       stopDictation()
       stopMcpTunnel()
@@ -1237,11 +1363,6 @@ app.on('before-quit', (event) => {
       for (const stop of liveFrameStops.values()) stop()
       liveFrameStops.clear()
       await stopRepositoryPreviews()
-    } catch {
-      /* ignore */
-    }
-    try {
-      await saveWorkspace(workspaceFile, workspaceSnapshot())
     } catch {
       /* ignore */
     }

@@ -9,6 +9,7 @@ import {CanvasRulers} from './CanvasRulers'
 import {applyVariableAppearance,applyLayerVariableAppearance} from '../shared/variables'
 import {queueComponentFile,listComponentFiles,componentSources,seedClosedComponentFiles,insertLibraryInstance,mergeLibraryVariables} from './componentLibrary'
 import {readClosedFiles,saveClosedFile,loadClosedFile,consumeClosedFile,deleteClosedFiles} from './closedFiles'
+import { pagesForArchive } from '../shared/openFiles'
 import { readVariables, writeVariables } from './variableStore'
 import { applyVariableBindings, canBindVariable } from '../shared/variableBindings'
 import { insertComponentInstance, syncComponentInstances } from '../shared/componentInstances'
@@ -103,6 +104,7 @@ import {
   type ChromeStatus,
   type DesignNode,
   type DesignPage,
+  type OpenFileMeta,
   type ExportFormat,
   type BrushStyleId,
   type DesignTool,
@@ -174,6 +176,7 @@ import { ensureGoogleFontLoaded } from './googleFonts'
 import { buildDesignSystemFrame, buildFoundationsBoard } from './designSystemFrame'
 /** The hidden page imported component mains live on; never shown as a canvas page. */
 const LIBRARY_PAGE_ID = 'scobe-design-system-library'
+const fileMeta = ({ id, name, folder, editedAt }: ProjectFile): OpenFileMeta => ({ id, name, folder, editedAt })
 import { pageGuideAsSystem } from './pageFoundations'
 import { flattenSelection, outlineSelectionStrokes } from './vectorOps'
 import { groupNodes } from '../shared/grouping'
@@ -301,9 +304,14 @@ function reparentMovedNode(node: DesignNode, nodes: DesignNode[], exclude: Set<s
 let designSavesInFlight = 0
 /** Layer id → when it was deleted here, so a stale broadcast from main can't bring it back. */
 const locallyDeleted = new Map<string, number>()
-function sendDesignToMain(nodes: DesignNode[]): void {
+/** What was last handed over to be saved, and for which file. Nothing is sent before the saved work has loaded. */
+let sentDesign: { nodes: DesignNode[]; fileId: string } | null = null
+let workspaceLoaded = false
+function sendDesignToMain(nodes: DesignNode[], fileId: string): void {
+  if (!workspaceLoaded) return
+  sentDesign = { nodes, fileId }
   designSavesInFlight += 1
-  void window.vanta.setDesign(nodes).finally(() => {
+  void window.vanta.setDesign(nodes, fileId).finally(() => {
     designSavesInFlight -= 1
   })
 }
@@ -981,7 +989,8 @@ export function App() {
       setPages(current => {
         if (current.every(page => !page.fillHidden && isDefaultPageFill(page))) return current
         const next = current.map(page => ({ ...page, fill: '#EEEEEE', fillDark: '#2C2C2C', fillHidden: false }))
-        void window.vanta.setPages?.(next, activePageRef.current)
+        pagesByFileRef.current[activeFileIdRef.current] = { pages: next, activePageId: activePageRef.current }
+        if (workspaceLoaded) void window.vanta.setPages?.(next, activePageRef.current, activeFileIdRef.current)
         return next
       })
     }
@@ -1161,7 +1170,12 @@ export function App() {
   const thumbTimer = useRef<number | null>(null)
   const capturesInFlight = useRef(new Set<string>())
   const activeFileIdRef = useRef(activeFileId)
-  const designsByFileRef = useRef<Record<string, DesignNode[]>>({ 'file-1': [] })
+  // Empty until a file has really been read: an empty stand-in would later be taken for the file itself.
+  const designsByFileRef = useRef<Record<string, DesignNode[]>>({})
+  /** Each file has its own pages, and remembers which one you were on. */
+  const pagesByFileRef = useRef<Record<string, { pages: DesignPage[]; activePageId: string }>>({})
+  const filesRef = useRef(files)
+  filesRef.current = files
   const pagesRef = useRef(pages)
   const activePageRef = useRef(activePageId)
   const draftRef = useRef<DesignNode | null>(null)
@@ -1626,7 +1640,10 @@ export function App() {
   const persistPages = (next: DesignPage[], nextActive = activePageRef.current) => {
     setPages(next)
     setActivePageId(nextActive)
-    void window.vanta.setPages?.(next, nextActive)
+    pagesRef.current = next
+    activePageRef.current = nextActive
+    pagesByFileRef.current[activeFileIdRef.current] = { pages: next, activePageId: nextActive }
+    if (workspaceLoaded) void window.vanta.setPages?.(next, nextActive, activeFileIdRef.current)
   }
 
   const designSelectedId = designSelectedIds[designSelectedIds.length - 1] || null
@@ -1721,9 +1738,10 @@ export function App() {
     if (!force && design.length > 5000 && !design.some(node => node.isFileThumbnail && node.type === 'frame')) return
     capturesInFlight.current.add(id)
     try {
-      const page =
-        pagesRef.current.find((item) => item.id === activePageRef.current) || pagesRef.current[0]
-      const pageId = activePageRef.current
+      const own = id === activeFileIdRef.current ? undefined : pagesByFileRef.current[id]
+      const pageId = own?.activePageId || activePageRef.current
+      const pageList = own?.pages || pagesRef.current
+      const page = pageList.find((item) => item.id === pageId) || pageList[0]
       const lightUrl = await renderPageThumbnailDataUrl(design, pageId, {
         frameId: design.find(node => node.isFileThumbnail && node.type === 'frame')?.id,
         theme: 'light',
@@ -1861,7 +1879,7 @@ export function App() {
     if (fileId) designsByFileRef.current[fileId] = nodes
     setDesignSelectedIds((ids) => ids.filter((id) => nodes.some((node) => node.id === id)))
     if (persistTimer.current) window.clearTimeout(persistTimer.current)
-    sendDesignToMain(nodes)
+    sendDesignToMain(nodes, activeFileIdRef.current)
     scheduleThumbnailCapture()
     designHistoryLockRef.current = false
   }
@@ -1927,7 +1945,7 @@ export function App() {
     persistTimer.current = window.setTimeout(() => {
       persistTimer.current = null
       // Latest state, not this call's snapshot: an agent broadcast may have landed during the debounce.
-      sendDesignToMain(designRef.current)
+      sendDesignToMain(designRef.current, activeFileIdRef.current)
       scheduleThumbnailCapture()
     }, 200)
   }
@@ -3102,7 +3120,7 @@ export function App() {
         { skipReflow: true }
       )
       if (final) {
-        sendDesignToMain(designRef.current)
+        sendDesignToMain(designRef.current, activeFileIdRef.current)
         scheduleThumbnailCapture()
       }
     }
@@ -3382,7 +3400,7 @@ export function App() {
         // Select the frame so the user can immediately drill into pull-apart shapes.
         setDesignSelectedIds(keptIds)
         setCreateSvgStatus(null)
-        sendDesignToMain(designRef.current)
+        sendDesignToMain(designRef.current, activeFileIdRef.current)
         scheduleThumbnailCapture()
       } else if (lastError && !isQuiverCancelMessage(lastError)) {
         setCreateSvgStatus(lastError)
@@ -3443,8 +3461,8 @@ export function App() {
     setSelectedId(null)
   }, [jev.picking, jev.pointerId])
 
-  useEffect(()=>{const file=files.find(f=>f.id===activeFileId);if(file)queueComponentFile({id:file.id,name:file.name,nodes:design,variables:readVariables(file.id),updatedAt:Date.now()})},[activeFileId,files,design])
-  useEffect(()=>{for(const file of files)if(file.id!==activeFileId&&designsByFileRef.current[file.id])queueComponentFile({id:file.id,name:file.name,nodes:designsByFileRef.current[file.id],variables:readVariables(file.id),updatedAt:Date.now()})},[files])
+  useEffect(()=>{const file=files.find(f=>f.id===activeFileId);if(file&&workspaceLoaded)queueComponentFile({id:file.id,name:file.name,nodes:design,variables:readVariables(file.id),updatedAt:Date.now()})},[activeFileId,files,design])
+  useEffect(()=>{if(workspaceLoaded)for(const file of files)if(file.id!==activeFileId&&designsByFileRef.current[file.id])queueComponentFile({id:file.id,name:file.name,nodes:designsByFileRef.current[file.id],variables:readVariables(file.id),updatedAt:Date.now()})},[files])
   useEffect(()=>{const upgraded=upgradeIconImages(design);if(upgraded!==design)persistDesign(upgraded,{skipHistory:true})},[design])
 
   useEffect(() => {
@@ -3482,20 +3500,55 @@ export function App() {
     const fileId = activeFileIdRef.current
     if (!fileId) return
     designsByFileRef.current[fileId] = designRef.current
+    pagesByFileRef.current[fileId] = { pages: pagesRef.current, activePageId: activePageRef.current }
   }
 
-  const applyFileDesign = (fileId: string, nodes?: DesignNode[]) => {
-    if(persistTimer.current){window.clearTimeout(persistTimer.current);persistTimer.current=null}
+  /** Hand over the canvas if it changed since it was last sent (edits wait for a short pause before they are). */
+  const flushActiveDesign = () => {
+    if (persistTimer.current) { window.clearTimeout(persistTimer.current); persistTimer.current = null }
+    if (sentDesign?.nodes === designRef.current && sentDesign.fileId === activeFileIdRef.current) return
+    sendDesignToMain(designRef.current, activeFileIdRef.current)
+  }
+
+  /** Bring a file onto the canvas, with its own pages. The file leaving it is saved first. */
+  const applyFileDesign = (file: ProjectFile, nodes?: DesignNode[]) => {
+    const fileId = file.id
+    flushActiveDesign()
     const next = nodes ?? designsByFileRef.current[fileId] ?? []
+    const own = pagesByFileRef.current[fileId] || { pages: [{ ...DEFAULT_PAGE }], activePageId: DEFAULT_PAGE.id }
     designsByFileRef.current[fileId] = next
+    pagesByFileRef.current[fileId] = own
+    activeFileIdRef.current = fileId
+    setActiveFileId(fileId)
+    pagesRef.current = own.pages
+    activePageRef.current = own.activePageId
+    setPages(own.pages)
+    setActivePageId(own.activePageId)
     designRef.current = next
     setDesign(next)
     setDesignSelectedIds([])
     setDraft(null)
     clearDesignHistory()
     resetCanvasHistory(next)
-    sendDesignToMain(next)
+    sentDesign = { nodes: next, fileId }
+    void window.vanta.activateFile(fileMeta(file), { design: next, ...own })
   }
+
+  const flushActiveDesignRef = useRef(flushActiveDesign)
+  flushActiveDesignRef.current = flushActiveDesign
+  const saveInactiveFile = (file: ProjectFile) => {
+    void window.vanta.saveFile(fileMeta(file), { design: designsByFileRef.current[file.id] || [], ...pagesByFileRef.current[file.id] })
+  }
+  const saveInactiveFileRef = useRef(saveInactiveFile)
+  saveInactiveFileRef.current = saveInactiveFile
+  const closingFilesRef = useRef(new Set<string>())
+  const [saveProblem, setSaveProblem] = useState('')
+  // Tab names, folders and order are saved too, once every tab from last time is back.
+  const [filesRestored, setFilesRestored] = useState(false)
+  const savedFileList = JSON.stringify(files.map(fileMeta))
+  useEffect(() => {
+    if (filesRestored) void window.vanta.setOpenFiles(JSON.parse(savedFileList))
+  }, [savedFileList, filesRestored])
 
   const restoreCanvasVersion = (id: string) => {
     const entries = canvasHistoryRef.current
@@ -4119,7 +4172,8 @@ export function App() {
     }
     designSavesInFlight += 1
     try {
-      await window.vanta.setDesign(designRef.current)
+      sentDesign = { nodes: designRef.current, fileId: activeFileIdRef.current }
+      await window.vanta.setDesign(designRef.current, activeFileIdRef.current)
     } finally {
       designSavesInFlight -= 1
     }
@@ -4914,8 +4968,15 @@ export function App() {
       knownBrowserIdsRef.current = new Set(frames.map((frame) => frame.id))
       setBrowsers(frames)
     })
-    void window.vanta.getWorkspace().then((workspace) => {
+    void window.vanta.getWorkspace().then(async (workspace) => {
       const nextDesign = workspace.design || []
+      const activeId = workspace.activeFileId || activeFileIdRef.current
+      const open: ProjectFile[] = workspace.openFiles?.length ? workspace.openFiles : filesRef.current
+      const others = open.filter((file) => file.id !== activeId)
+      activeFileIdRef.current = activeId
+      setActiveFileId(activeId)
+      setFiles(open.filter((file) => file.id === activeId))
+      sentDesign = { nodes: nextDesign, fileId: activeId }
       if (nextDesign.length > 5000) setView('home')
       setCamera(workspace.camera)
       designRef.current = nextDesign
@@ -4928,9 +4989,29 @@ export function App() {
         const pageId = workspace.activePageId || workspace.pages[0].id
         setActivePageId(pageId)
         activePageRef.current = pageId
+        pagesByFileRef.current[activeId] = { pages: workspace.pages, activePageId: pageId }
       }
+      workspaceLoaded = true
       scheduleThumbnailCapture(activeFileIdRef.current)
+      // The other files that were open come back as tabs, each once its own copy has been read.
+      const unreadable: string[] = []
+      const docs = await Promise.all(others.map((file) => window.vanta.loadFile(file.id).catch(() => { unreadable.push(file.name); return null })))
+      for (const doc of docs) {
+        if (!doc || designsByFileRef.current[doc.id]) continue
+        designsByFileRef.current[doc.id] = doc.design
+        pagesByFileRef.current[doc.id] = { pages: doc.pages, activePageId: doc.activePageId }
+      }
+      setFiles((current) => {
+        const ready = new Map([...open.filter((file) => designsByFileRef.current[file.id]), ...current].map((file) => [file.id, file]))
+        const order = [...open.map((file) => file.id), ...current.map((file) => file.id)]
+        return [...new Set(order)].flatMap((id) => ready.get(id) || [])
+      })
+      setFilesRestored(true)
+      if (unreadable.length) setSaveProblem(`Scobe couldn’t open ${unreadable.map((name) => `“${name}”`).join(', ')}. Its saved copy hasn’t been touched.`)
+      for (const doc of docs) if (doc?.design.length) void captureActiveFileThumbnail(doc.id)
     })
+    const offFlush = window.vanta.onFlush?.(() => flushActiveDesignRef.current())
+    const offSaveState = window.vanta.onSaveState?.(setSaveProblem)
     const offStatus = window.vanta.onStatus(setStatus)
     const offLayout = window.vanta.onNeedLayout(() => {
       requestAnimationFrame(() => void syncLayout())
@@ -4953,7 +5034,18 @@ export function App() {
       else if ('error' in event) { setRepositoryBusy(''); setCopyToast(current => current === 'Snapshotting page…' ? '' : current); window.alert(event.error) }
       setSnapshotBrowserId(null)
     })
-    const offDesign = window.vanta.onDesign((incoming) => {
+    const offDesign = window.vanta.onDesign((incoming, sourceId) => {
+      if (sourceId && sourceId !== activeFileIdRef.current) {
+        // An agent changed a file you have just switched away from: the change belongs there, not here.
+        const file = filesRef.current.find((item) => item.id === sourceId)
+        if (!file || !designsByFileRef.current[sourceId]) return
+        const have = new Set(designsByFileRef.current[sourceId].map((node) => node.id))
+        const added = incoming.filter((node) => !have.has(node.id) && !locallyDeleted.has(node.id))
+        if (!added.length) return
+        designsByFileRef.current[sourceId] = [...designsByFileRef.current[sourceId], ...added]
+        saveInactiveFileRef.current(file)
+        return
+      }
       if (designSavesInFlight > 0) {
         // Our save will overwrite main, so keep layers an agent just added or they'd be lost.
         const have = new Set(designRef.current.map((node) => node.id))
@@ -4965,7 +5057,7 @@ export function App() {
         setDesign(merged)
         const fileId = activeFileIdRef.current
         if (fileId) designsByFileRef.current[fileId] = merged
-        sendDesignToMain(merged)
+        sendDesignToMain(merged, activeFileIdRef.current)
         noteDesignChangeRef.current(merged, 'agent')
         return
       }
@@ -5140,6 +5232,8 @@ export function App() {
       offStatus()
       offLayout()
       offWorkspace()
+      offFlush?.()
+      offSaveState?.()
       offInspect()
       offSnapshot()
       offAgent()
@@ -5659,9 +5753,13 @@ export function App() {
         if (isActive) {
           persistDesign(bindToDesignSystem(next, readVariables(fileId), readFileStyles(fileId), systemId), { skipReflow: true, skipHistory: true, skipComponentSync: Boolean(buildId && !buildDone) })
 
-          if (!partial) sendDesignToMain(designRef.current)
+          if (!partial) sendDesignToMain(designRef.current, activeFileIdRef.current)
         }
-        else designsByFileRef.current[fileId] = next
+        else {
+          designsByFileRef.current[fileId] = next
+          const file = filesRef.current.find((item) => item.id === fileId)
+          if (file && (!partial || buildDone)) saveInactiveFileRef.current(file)
+        }
         const focusKey = importKey + ':' + focusPath
         if (isActive && focusPath && focusKey !== lastBuildFocus) {
           const target = next.find(node => node.systemId === systemId && node.repositoryComponentPath === focusPath)
@@ -5771,7 +5869,7 @@ export function App() {
         { skipReflow: true, skipHistory: true })
       const bound = bindToDesignSystem(designRef.current, variables, styles, systemId)
       if (bound.some((node, index) => node !== designRef.current[index])) persistDesign(bound, { skipReflow: true, skipHistory: true })
-      sendDesignToMain(designRef.current)
+      sendDesignToMain(designRef.current, activeFileIdRef.current)
       if (!old) nudgeIntoView(point.x, point.y, 700, 500)
     }
     window.addEventListener('scobe:repository-foundations', onFoundations)
@@ -6972,7 +7070,7 @@ export function App() {
     const nextHistory = [...previous, { role: 'user' as const, text: text + canvasChatContext() + attachmentContext(attachments), images: attachments.flatMap(item => item.image ? [item.image] : []) }]
     agentChatRef.current = chatId
     agentTextRef.current = ''
-    sendDesignToMain(designRef.current)
+    sendDesignToMain(designRef.current, activeFileIdRef.current)
     chatHistories.current.set(chatId, nextHistory)
     historyRef.current = nextHistory
     setAgentBusy(true)
@@ -7231,7 +7329,7 @@ export function App() {
     const nextHistory = [...(chatHistories.current.get(chatId) || historyRef.current), { role: 'user' as const, text: request + context }]
     chatHistories.current.set(chatId, nextHistory)
     historyRef.current = nextHistory
-    sendDesignToMain(designRef.current)
+    sendDesignToMain(designRef.current, activeFileIdRef.current)
     agentChatRef.current = chatId
     agentTextRef.current = ''
     setAgentBusy(true)
@@ -7279,13 +7377,12 @@ export function App() {
   }
 
   const openFile = (id: string) => {
+    const file = filesRef.current.find((item) => item.id === id)
+    if (!file) return
     if (id !== activeFileIdRef.current) {
       void captureActiveFileThumbnail(activeFileIdRef.current)
       rememberActiveDesign()
-      setActiveFileId(id)
-      applyFileDesign(id)
-    } else {
-      setActiveFileId(id)
+      applyFileDesign(file)
     }
     setFiles((current) => current.map((file) => (file.id === id ? { ...file, editedAt: Date.now() } : file)))
     setView('canvas')
@@ -7295,44 +7392,49 @@ export function App() {
     rememberActiveDesign()
     const id = crypto.randomUUID()
     const nextName = name?.trim() || `File ${files.length + 1}`
-    designsByFileRef.current[id] = []
-    setFiles((current) => [...current, { id, name: nextName.slice(0, 48), folder, editedAt: Date.now() }])
-    setActiveFileId(id)
-    applyFileDesign(id, [])
+    const file: ProjectFile = { id, name: nextName.slice(0, 48), folder, editedAt: Date.now() }
+    setFiles((current) => [...current, file])
+    applyFileDesign(file, [])
     setView('canvas')
   }
 
   const reopenClosedFile=async(archiveId:string)=>{
     if(reopeningFileRef.current.has(archiveId))return;reopeningFileRef.current.add(archiveId)
-    try{const record=await loadClosedFile(archiveId);if(!record)throw new Error('This closed file is no longer available.');const id=files.some(f=>f.id===record.file.id)?crypto.randomUUID():record.file.id;rememberActiveDesign();writeVariables(id,record.variables);designsByFileRef.current[id]=record.nodes;setFiles(current=>[...current,{...record.file,id,editedAt:Date.now()}]);setActiveFileId(id);activeFileIdRef.current=id;if(record.pages.length){pagesRef.current=record.pages;activePageRef.current=record.activePageId||record.pages[0].id;persistPages(record.pages,activePageRef.current)}applyFileDesign(id,record.nodes);setClosedFiles(consumeClosedFile(archiveId));setView('canvas')}catch(error){setCopyToast(error instanceof Error?error.message:'Could not reopen this file.');throw error}finally{reopeningFileRef.current.delete(archiveId)}
+    try{const record=await loadClosedFile(archiveId);if(!record)throw new Error('This closed file is no longer available.');const id=files.some(f=>f.id===record.file.id)?crypto.randomUUID():record.file.id;const file={...record.file,id,editedAt:Date.now()};rememberActiveDesign();writeVariables(id,record.variables);if(record.pages.length)pagesByFileRef.current[id]={pages:record.pages,activePageId:record.activePageId||record.pages[0].id};setFiles(current=>[...current,file]);applyFileDesign(file,record.nodes);setClosedFiles(consumeClosedFile(archiveId));setView('canvas')}catch(error){setCopyToast(error instanceof Error?error.message:'Could not reopen this file.');throw error}finally{reopeningFileRef.current.delete(archiveId)}
   }
   /** keepView: archiving from Home stays on Home (no jump into the next file). */
   const closeFile = async (id: string, keepView = false) => {
-    rememberActiveDesign()
-    const file=files.find(f=>f.id===id);if(!file)return
-    const nodes=designsByFileRef.current[id]||[],pageIds=[...new Set(nodes.map(n=>n.pageId||DEFAULT_PAGE.id))];if(!pageIds.length)pageIds.push(DEFAULT_PAGE.id)
-    const filePages=pageIds.map((pageId,index)=>pagesRef.current.find(p=>p.id===pageId)||{...DEFAULT_PAGE,id:pageId,name:'Page '+(index+1)})
-    try{setClosedFiles(await saveClosedFile({id:crypto.randomUUID(),file,nodes,pages:filePages,activePageId:filePages.some(p=>p.id===activePageRef.current)?activePageRef.current:filePages[0].id,variables:readVariables(id),closedAt:Date.now()}))}catch{setCopyToast('The tab could not be saved to Recently closed. It has been kept open.');return}
-
-    setFiles((current) => {
-      const filtered = current.filter((file) => file.id !== id)
-      const remaining = filtered.length
-        ? filtered
-        : [{ id: crypto.randomUUID(), name: 'Untitled', editedAt: Date.now() }]
+    if (closingFilesRef.current.has(id)) return
+    closingFilesRef.current.add(id)
+    try {
+      const archiveId = crypto.randomUUID()
+      let nodes: DesignNode[] | undefined
+      // Archiving takes a moment. If the file changed meanwhile, archive it again so the last edit is in it too.
+      do {
+        if (id === activeFileIdRef.current) rememberActiveDesign()
+        const file = filesRef.current.find((item) => item.id === id)
+        if (!file) return
+        nodes = designsByFileRef.current[id] || []
+        const own = pagesByFileRef.current[id] || { pages: [], activePageId: '' }
+        const filePages = pagesForArchive(nodes, own.pages, LIBRARY_PAGE_ID)
+        setClosedFiles(await saveClosedFile({ id: archiveId, file, nodes, pages: filePages,
+          activePageId: filePages.some((page) => page.id === own.activePageId) ? own.activePageId : filePages[0].id,
+          variables: readVariables(id), closedAt: Date.now() }))
+      } while (nodes !== (id === activeFileIdRef.current ? designRef.current : designsByFileRef.current[id] || nodes))
+      let remaining = filesRef.current.filter((file) => file.id !== id)
+      if (!remaining.length) remaining = [{ id: crypto.randomUUID(), name: 'Untitled', editedAt: Date.now() }]
+      filesRef.current = remaining
+      setFiles((current) => { const left = current.filter((file) => file.id !== id); return left.length ? left : remaining })
+      if (id === activeFileIdRef.current) applyFileDesign(remaining[0]!)
       delete designsByFileRef.current[id]
-      if (!filtered.length) {
-        designsByFileRef.current[remaining[0]!.id] = []
-      }
-      const closingActive = id === activeFileIdRef.current
-      const fallback =
-        remaining.find((file) => file.id === activeFileIdRef.current) || remaining[0]!
-      if (closingActive) {
-        setActiveFileId(fallback.id)
-        queueMicrotask(() => applyFileDesign(fallback.id))
-      }
+      delete pagesByFileRef.current[id]
+      void window.vanta.closeFile(id)
       if (!keepView) setView('canvas')
-      return remaining
-    })
+    } catch {
+      setSaveProblem('That file couldn’t be moved to the Archive, so it’s still open.')
+    } finally {
+      closingFilesRef.current.delete(id)
+    }
   }
 
   const selectedNode = pageNodes.find((node) => node.id === designSelectedId) || null
@@ -7796,6 +7898,12 @@ export function App() {
         }}
         onRename={(id, name) => setFiles((current) => current.map((file) => (file.id === id ? { ...file, name } : file)))}
       />
+      {saveProblem && (
+        <div className="save-problem" role="alert">
+          <span>{saveProblem}</span>
+          <button type="button" aria-label="Dismiss" onClick={() => setSaveProblem('')}>×</button>
+        </div>
+      )}
       <CloudAccount headless />
       {workspaceSearch && <WorkspaceSearch initialCategory={workspaceSearch} fileId={activeFileId || 'default'}
         files={files} nodes={design} pages={pages} history={canvasHistory} theme={theme}
@@ -8171,9 +8279,12 @@ export function App() {
               if (action === 'Duplicate') {
                 rememberActiveDesign()
                 const copyId = crypto.randomUUID()
+                const copy = {...file,id:copyId,name:`${file.name} (copy)`,editedAt:Date.now()}
                 designsByFileRef.current[copyId] = structuredClone(designsByFileRef.current[id] || [])
+                if (pagesByFileRef.current[id]) pagesByFileRef.current[copyId] = structuredClone(pagesByFileRef.current[id])
                 writeVariables(copyId, structuredClone(readVariables(id)))
-                setFiles(current => [...current,{...file,id:copyId,name:`${file.name} (copy)`,editedAt:Date.now()}])
+                setFiles(current => [...current, copy])
+                saveInactiveFile(copy)
                 return
               }
               if (action === 'Archive') { void closeFile(id, true); return }

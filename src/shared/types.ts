@@ -76,6 +76,21 @@ export type Workspace = {
   design: DesignNode[]
   pages: DesignPage[]
   activePageId: string
+} & Partial<SavedFiles>
+
+/** A file open in Scobe, as its tab shows it. */
+export type OpenFileMeta = { id: string; name: string; folder?: string; editedAt?: number }
+
+/** Which files are open. `design` and `pages` in the workspace belong to `activeFileId`; the others have a copy each. */
+export type SavedFiles = { activeFileId: string; openFiles: OpenFileMeta[]; savedAt: number }
+
+/** One open file's saved copy. */
+export type FileDoc = OpenFileMeta & {
+  version: 1
+  design: DesignNode[]
+  pages: DesignPage[]
+  activePageId: string
+  savedAt: number
 }
 
 export type DesignTool =

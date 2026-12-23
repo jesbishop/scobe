@@ -8,6 +8,8 @@ import type {
   ChromeStatus,
   DesignNode,
   DesignPage,
+  FileDoc,
+  OpenFileMeta,
   InspectInfo,
   LayoutSyncItem,
   McpStatus,
@@ -16,6 +18,7 @@ import type {
 } from '../shared/types'
 import type { AgentMcpLinkStatus, McpAgentId } from '../shared/codingAgents'
 import type { SnapshotEvent } from '../shared/snapshot'
+import type { FileContent } from '../shared/openFiles'
 import type { JevQuestions, JevResponse, JevStatus, TranscriberStatus } from '../shared/jev'
 import type { QuiverGenerateInput, QuiverStatus, QuiverStreamEvent, QuiverVectorizeInput } from '../shared/quiver'
 
@@ -78,12 +81,34 @@ const api = {
   snapshotPage: (id: string): Promise<void> => ipcRenderer.invoke('vanta:snapshotPage', id),
   extractStyleGuide: (tabId: string): Promise<import('../shared/pageStyleGuide').PageStyleGuide> => ipcRenderer.invoke('vanta:extractStyleGuide', tabId),
   getDesign: (): Promise<DesignNode[]> => ipcRenderer.invoke('vanta:getDesign'),
-  setDesign: (nodes: DesignNode[]): Promise<DesignNode[]> => ipcRenderer.invoke('vanta:setDesign', nodes),
+  setDesign: (nodes: DesignNode[], fileId?: string): Promise<DesignNode[]> => ipcRenderer.invoke('vanta:setDesign', nodes, fileId),
+  /** Put a file on the canvas; the one leaving it is saved. */
+  activateFile: (meta: OpenFileMeta, content: FileContent): Promise<void> => ipcRenderer.invoke('vanta:activateFile', meta, content),
+  /** Save an open file that isn't on the canvas. */
+  saveFile: (meta: OpenFileMeta, content: Partial<FileContent>): Promise<void> => ipcRenderer.invoke('vanta:saveFile', meta, content),
+  loadFile: (id: string): Promise<FileDoc | null> => ipcRenderer.invoke('vanta:loadFile', id),
+  /** Let go of a file's saved copy, once it is in the Archive. */
+  closeFile: (id: string): Promise<void> => ipcRenderer.invoke('vanta:closeFile', id),
+  setOpenFiles: (files: OpenFileMeta[]): Promise<void> => ipcRenderer.invoke('vanta:setOpenFiles', files),
+  /** Scobe is closing: hand over any edit that hasn't been sent yet. */
+  onFlush: (handler: () => void): (() => void) => {
+    const listener = () => {
+      try { handler() } finally { ipcRenderer.send('vanta:flushed') }
+    }
+    ipcRenderer.on('vanta:flush', listener)
+    return () => ipcRenderer.off('vanta:flush', listener)
+  },
+  /** A message while saving isn't working; empty once it works again. */
+  onSaveState: (handler: (problem: string) => void): (() => void) => {
+    const listener = (_event: unknown, problem: string) => handler(problem)
+    ipcRenderer.on('vanta:save-state', listener)
+    return () => ipcRenderer.off('vanta:save-state', listener)
+  },
   addDesign: (node: DesignNode): Promise<DesignNode[]> => ipcRenderer.invoke('vanta:addDesign', node),
   screenshotBrowser: (tabOrWindowId: string): Promise<{ width: number; height: number; dataUrl: string }> =>
     ipcRenderer.invoke('vanta:screenshotBrowser', tabOrWindowId),
-  setPages: (pages: DesignPage[], activePageId: string): Promise<void> =>
-    ipcRenderer.invoke('vanta:setPages', pages, activePageId),
+  setPages: (pages: DesignPage[], activePageId: string, fileId?: string): Promise<void> =>
+    ipcRenderer.invoke('vanta:setPages', pages, activePageId, fileId),
   pickChatAttachments: (kind: 'files' | 'folder'): Promise<ChatAttachment[]> => ipcRenderer.invoke('vanta:pickChatAttachments', kind),
   runAgent: (messages: import('../shared/chatAttachments').ChatAgentMessage[], model?: string, conversationId?: string): Promise<void> =>
     ipcRenderer.invoke('vanta:runAgent', messages, model, conversationId),
@@ -267,8 +292,9 @@ const api = {
     ipcRenderer.on('vanta:agent', listener)
     return () => ipcRenderer.off('vanta:agent', listener)
   },
-  onDesign: (handler: (nodes: DesignNode[]) => void): (() => void) => {
-    const listener = (_event: unknown, nodes: DesignNode[]) => handler(nodes)
+  /** Layers changed by an agent, and the file they belong to. */
+  onDesign: (handler: (nodes: DesignNode[], fileId?: string) => void): (() => void) => {
+    const listener = (_event: unknown, nodes: DesignNode[], fileId?: string) => handler(nodes, fileId)
     ipcRenderer.on('vanta:design', listener)
     return () => ipcRenderer.off('vanta:design', listener)
   },
