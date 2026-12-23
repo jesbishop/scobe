@@ -1,7 +1,7 @@
 
 (() => {
   const NS = '__vantaSnapshot';
-  const VERSION = '1x075fw';
+  const VERSION = 'zzz036';
   if (window[NS] && window[NS].ready && window[NS].version === VERSION) return;
   // A tab that ran an older build keeps that copy until replaced here.
   if (window[NS] && window[NS].disable) {
@@ -444,6 +444,10 @@
           current = parent;
         }
         return parts.join(' > ');
+      })(),
+      translate: (() => {
+        const parts = String(style.translate || 'none').split(' ');
+        return parts.every((part) => part.endsWith('px')) ? { x: parseFloat(parts[0]), y: parseFloat(parts[1] || '0') } : undefined;
       })(),
       tag: el.tagName.toLowerCase(),
       name: el.tagName.toLowerCase(),
