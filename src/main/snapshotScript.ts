@@ -451,6 +451,10 @@ const SNAPSHOT_SOURCE = `
         }
         return parts.join(' > ');
       })(),
+      translate: (() => {
+        const parts = String(style.translate || 'none').split(' ');
+        return parts.every((part) => part.endsWith('px')) ? { x: parseFloat(parts[0]), y: parseFloat(parts[1] || '0') } : undefined;
+      })(),
       tag: el.tagName.toLowerCase(),
       name: el.tagName.toLowerCase(),
       absX: rect.x,

@@ -69,6 +69,21 @@
 .repo-page-toolbar .repo-build:hover {
   background:#263E63
 }
+.repo-toolbar-note {
+  position:absolute;
+  bottom:calc(100% + 8px);
+  right:0;
+  display:flex;
+  align-items:center;
+  gap:6px;
+  max-width:min(520px,100%);
+  padding:4px 4px 4px 14px;
+  border-radius:14px;
+  background:var(--toolbar, var(--panel));
+  color:var(--text-strong, var(--text));
+  line-height:1.35;
+  white-space:normal
+}
 .repo-toolbar-menu {
   position:absolute;
   bottom:calc(100% + 8px);

@@ -189,6 +189,7 @@ import { readClipboardSnapshot } from './snapshotClipboard'
 import { PLACE_REPOSITORY_PAGES, type RepositoryPage } from '../shared/repositoryPages'
 import { defaultShader, getNodePaints, legacyFromPaints, SHADER_OPTIONS, type ShaderKind } from '../shared/paint'
 import { repositoryShadersEqual, serializeRepositoryShader, visibleShaderPaint } from '../shared/repositoryShader'
+import { builtRepositoryBaseline, repositoryEdits, repositoryPatches } from './repositoryPatches'
 
 function findMeasureAnchorAt(
   point: { x: number; y: number },
@@ -776,6 +777,8 @@ export function App() {
   /** Whether the page was in Design when an element snapshot started, so the snapshot can return there. */
   const repositoryExtractReturn = useRef(false)
   const [repositoryBusy, setRepositoryBusy] = useState('')
+  /** Why Build left something out, shown above that page's toolbar. */
+  const [repositoryNote, setRepositoryNote] = useState<{ id: string; text: string } | null>(null)
   const [repositoryCompare, setRepositoryCompare] = useState(false)
   // The live page as it looked when design mode started: the "before" side of the compare slider.
   const [repositoryBefore, setRepositoryBefore] = useState<Record<string, string>>({})
@@ -7338,27 +7341,15 @@ export function App() {
   const repositorySelectedEdits = repositoryFrame && repositoryDesign === repositoryFrame.id
     ? designSelectedIds.filter(id => { const node = design.find(item => item.id === id); return !!node?.parentId && node.liveSourceFrame === repositoryFrame.id })
     : []
-  const baselineById = new Map(repositoryBaseline.map(node => [node.id, node]))
-  const viewportIds = new Set(design.filter(node => node.repositoryViewport).map(node => node.id))
-  const repositoryChanges = repositoryFrame ? design.filter(node => {
-    if (node.liveSourceFrame !== repositoryFrame.id) return false
-    // The frame-sized scroll clip is chrome, not a website edit.
-    if (node.repositoryViewport) return false
-    const before = baselineById.get(node.id)
-    if (!before) return true
-    const clean = (item: DesignNode) => {
-      const { visible, x, y, ...rest } = item
-      const scrolled = !!item.parentId && viewportIds.has(item.parentId)
-      // Scroll offset inside the viewport is UI state, not a website edit.
-      return { ...rest, x: scrolled ? 0 : item.parentId ? x : 0, y: scrolled ? 0 : item.parentId ? y : 0 }
-    }
-    return JSON.stringify(clean(before)) !== JSON.stringify(clean(node))
-  }) : []
+  const pendingEdits = repositoryFrame ? repositoryEdits(design, repositoryBaseline, repositoryFrame.id) : { changed: [], removed: [] }
+  const repositoryChanges = [...pendingEdits.changed, ...pendingEdits.removed]
   const toggleRepositoryPage = async () => {
     if (!repositoryFrame || repositoryBusy) return
     const id = repositoryFrame.id
     if (repositoryDesign === id || repositoryFrame.liveRepository?.flowDesign) {
       if(repositoryFrame.liveRepository?.flowDesign)patchFrame(id,{liveRepository:{...repositoryFrame.liveRepository,flowDesign:false}})
+      // Play shows what you designed: edits that haven't been built yet are built first.
+      if (repositoryChanges.length) await buildRepositoryPage(true)
       // Hide the entire source tree at render time, without mutating its layers.
       repositoryComparePositions.current.clear(); setRepositoryCompare(false)
       setDesignSelectedIds([])
@@ -7371,19 +7362,8 @@ export function App() {
       // (Emulation/zoom made layers bigger or smaller than Live) always re-snapshot.
       const existing = designRef.current.filter(node => node.liveSourceFrame === id)
       const baseline = repositoryBaselines.current[id] || []
-      const baselineMap = new Map(baseline.map(node => [node.id, node]))
-      const vpIds = new Set(existing.filter(node => node.repositoryViewport).map(node => node.id))
-      const hasEdits = existing.some(node => {
-        if (node.repositoryViewport) return false
-        const before = baselineMap.get(node.id)
-        if (!before) return baseline.length > 0
-        const clean = (item: DesignNode) => {
-          const { visible, x, y, ...rest } = item
-          const scrolled = !!item.parentId && vpIds.has(item.parentId)
-          return { ...rest, x: scrolled ? 0 : item.parentId ? x : 0, y: scrolled ? 0 : item.parentId ? y : 0 }
-        }
-        return JSON.stringify(clean(before)) !== JSON.stringify(clean(node))
-      })
+      const edits = repositoryEdits(designRef.current, baseline, id)
+      const hasEdits = edits.changed.length > 0 || edits.removed.length > 0
       const wrongSize = repositoryCaptureLooksWrong(designRef.current, id)
       if (existing.length && repositoryCaptureHasContent(existing, id) && hasEdits && !wrongSize) {
         const boxId = crypto.randomUUID()
@@ -7494,89 +7474,28 @@ export function App() {
       setCopyToast(result.message)
     } catch (error) { setCopyToast(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : 'Could not open Expand flow.') }
   }
-  const buildRepositoryPage = async () => {
+  /** Writes the pending edits to this page's project copy. `playing`: called by Play, which goes Live either way. */
+  const buildRepositoryPage = async (playing = false) => {
     if (!repositoryFrame || repositoryBusy) return
+    const id = repositoryFrame.id
     setRepositoryBusy('Building')
+    setRepositoryNote(null)
     try {
-      const byId = new Map(design.map(node => [node.id, node]))
-      const resolveSelector = (node: DesignNode) => {
-        if (node.sourceSelector) return node.sourceSelector
-        let current = node.parentId ? byId.get(node.parentId) : undefined
-        const seen = new Set<string>()
-        while (current && !seen.has(current.id)) {
-          seen.add(current.id)
-          if (current.sourceSelector) return current.sourceSelector
-          current = current.parentId ? byId.get(current.parentId) : undefined
-        }
-        return undefined
-      }
-      const mapped = repositoryChanges.filter(node => resolveSelector(node))
-      const unmapped = repositoryChanges.filter(node => !resolveSelector(node))
-      const patches = mapped.map(node => {
-        const before = repositoryBaseline.find(item => item.id === node.id)
-        const css: Record<string,string> = {}
-        const fill = node.fills?.find(paint => paint.type === 'solid' && paint.visible !== false)
-        const beforeFill = before?.fills?.find(paint => paint.type === 'solid' && paint.visible !== false)
-        const shader = visibleShaderPaint(node.fills)
-        const beforeShader = visibleShaderPaint(before?.fills)
-        const color = fill?.type === 'solid' ? fill.color : node.fill
-        const oldColor = beforeFill?.type === 'solid' ? beforeFill.color : before?.fill
-        // Solid colors still write CSS; shader fills are applied by the Paper runtime (not background-color).
-        if (shader && node.type !== 'text') css['background-color'] = 'transparent'
-        else if (!shader && color && color !== oldColor) css[node.type === 'text' ? 'color' : 'background-color'] = color
-        if (node.opacity !== before?.opacity) css.opacity = String(node.opacity ?? 1)
-        if (node.radius !== before?.radius) css['border-radius'] = (node.radius || 0) + 'px'
-        if (before && node.width !== before.width) css.width = node.width + 'px'
-        if (before && node.height !== before.height) css.height = node.height + 'px'
-        if (before && node.parentId && (node.x !== before.x || node.y !== before.y)) css.translate = (node.x - (node.sourcePosition?.x ?? before.x)) + 'px ' + (node.y - (node.sourcePosition?.y ?? before.y)) + 'px'
-        if (node.fontSize && node.fontSize !== before?.fontSize) css['font-size'] = node.fontSize + 'px'
-        if (node.fontFamily && node.fontFamily !== before?.fontFamily) css['font-family'] = node.fontFamily
-        if (node.fontWeight && node.fontWeight !== before?.fontWeight) css['font-weight'] = String(node.fontWeight)
-        if (before && node.rotation !== before.rotation) css.rotate = (node.rotation || 0) + 'deg'
-        if (before && node.strokeWidth !== before.strokeWidth) { css['border-width'] = (node.strokeWidth || 0) + 'px'; css['border-style'] = 'solid' }
-        if (node.stroke && node.stroke !== before?.stroke) css['border-color'] = node.stroke
-        if (node.textAlign && node.textAlign !== before?.textAlign) css['text-align'] = node.textAlign
-        if (node.clipsContent !== before?.clipsContent) css.overflow = node.clipsContent ? 'hidden' : 'visible'
-        if (node.layout && JSON.stringify(node.layout) !== JSON.stringify(before?.layout)) {
-          const layout = node.layout
-          if (layout.mode !== 'none') { css.display = 'flex'; css['flex-direction'] = layout.mode === 'horizontal' ? 'row' : 'column' }
-          if (typeof layout.gap === 'number') css.gap = layout.gap + 'px'
-          if (layout.gap === 'auto') css['justify-content'] = 'space-between'
-          if (layout.alignItems) css['align-items'] = layout.alignItems === 'start' ? 'flex-start' : layout.alignItems === 'end' ? 'flex-end' : layout.alignItems
-          if (layout.justifyContent) css['justify-content'] = layout.justifyContent === 'start' ? 'flex-start' : layout.justifyContent === 'end' ? 'flex-end' : layout.justifyContent
-          css['flex-wrap'] = layout.wrap ? 'wrap' : 'nowrap'
-          const pad = layout.padding
-          if (typeof pad === 'number') css.padding = pad + 'px'
-          else if (pad) css.padding = [pad.t,pad.r,pad.b,pad.l].map(value => value + 'px').join(' ')
-        }
-        const shaderChanged = !repositoryShadersEqual(
-          shader ? serializeRepositoryShader(shader) : null,
-          beforeShader ? serializeRepositoryShader(beforeShader) : null
-        )
-        return {
-          selector: resolveSelector(node)!,
-          pathname: node.sourcePathname,
-          css,
-          text: node.type === 'text' && node.text !== before?.text ? node.text : undefined,
-          ...(shaderChanged
-            ? { shader: shader ? serializeRepositoryShader(shader) : null }
-            : {})
-        }
-      }).filter(patch => Object.keys(patch.css).length > 0 || patch.text !== undefined || 'shader' in patch)
+      const baseline = repositoryBaselines.current[id] || []
+      const nodes = designRef.current
+      const { patches, unsupported } = repositoryPatches(nodes, baseline, id)
+      const left = unsupported.length === 1 ? '1 edit can’t be shown on the live page yet. It stays in Design.'
+        : `${unsupported.length} edits can’t be shown on the live page yet. They stay in Design.`
       if (!patches.length) {
-        if (unmapped.length && !mapped.length) {
-          throw new Error('Those edits aren’t tied to page elements, so they can’t be written to the repo. They stay on the canvas. Use Expand flow or Open in agent to continue from this design.')
-        }
-        if (mapped.length && !patches.length) {
-          throw new Error('Those edits don’t change styles Build can write yet (try color, shader, type, radius, or text).')
-        }
-        throw new Error('Nothing to build yet.')
+        if (!unsupported.length) { if (!playing) throw new Error('Nothing to build yet.'); return }
+        throw new Error(playing ? left : left + ' Use Open in agent to continue from this design.')
       }
-      await window.vanta.applyRepositoryDesign(repositoryFrame.id, patches)
-      repositoryBaselines.current[repositoryFrame.id] = structuredClone(designRef.current.filter(node => node.liveSourceFrame === repositoryFrame.id))
+      await window.vanta.applyRepositoryDesign(id, patches)
+      repositoryBaselines.current[id] = builtRepositoryBaseline(nodes, baseline, id, unsupported)
       try { localStorage.setItem('scobe:repository-baselines', JSON.stringify(repositoryBaselines.current)) } catch {}
       window.dispatchEvent(new Event('scobe:repository-built'))
-    } catch(error) { setCopyToast(error instanceof Error ? error.message : 'Build failed') }
+      if (unsupported.length) setRepositoryNote({ id, text: left })
+    } catch(error) { setRepositoryNote({ id, text: error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : 'Build failed' }) }
     finally { setRepositoryBusy('') }
   }
   const selectedInk =
@@ -9850,6 +9769,7 @@ export function App() {
           }
         }}
         live={repositoryDesign !== repositoryFrame.id && !repositoryFrame.liveRepository?.flowDesign} busy={repositoryBusy}
+        note={repositoryNote?.id === repositoryFrame.id ? repositoryNote.text : ''} onDismissNote={() => setRepositoryNote(null)}
         changes={repositoryChanges.map(node => node.name || node.type)}
         flowSteps={flowSteps}
         recording={flowRecordingId === repositoryFrame.id}

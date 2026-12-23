@@ -28,6 +28,8 @@ export type RenderedRepositoryComponent = { key: string; name: string; tree: Sna
 export type SnapshotNode = {
   kind: 'frame' | 'text' | 'image'
   sourceSelector?: string
+  /** The element's CSS `translate` in px, so a later move adds to it instead of replacing it. */
+  translate?: { x: number; y: number }
   tag: string
   name: string
   x: number
@@ -115,7 +117,7 @@ function paintsFromFill(fill: SnapshotFill | null | undefined, nextId: () => str
 
 function applyCommon(node: DesignNode, snap: SnapshotNode): DesignNode {
   node.sourceSelector = snap.sourceSelector
-  if (snap.sourceSelector) node.sourcePosition = { x: node.x, y: node.y }
+  if (snap.sourceSelector) node.sourcePosition = { x: node.x - (snap.translate?.x || 0), y: node.y - (snap.translate?.y || 0) }
   if (snap.opacity != null && snap.opacity < 0.999) node.opacity = Math.max(0, Math.min(1, snap.opacity))
   if (snap.radius && snap.radius > 0) node.radius = Math.round(snap.radius * 10) / 10
   if (snap.cornerRadii) {

@@ -18,7 +18,7 @@ export type RepositoryPatch = {
 }
 export type RepositoryVersion = { id: string; label: string; createdAt: string; patches: RepositoryPatch[] }
 const locks = new Map<string, Promise<unknown>>()
-const properties = new Set(['background-color', 'color', 'border-radius', 'opacity', 'font-size', 'font-family', 'font-weight', 'letter-spacing', 'width', 'height', 'translate', 'display', 'flex-direction', 'gap', 'padding', 'align-items', 'justify-content', 'flex-wrap', 'border-width', 'border-color', 'border-style', 'rotate', 'overflow', 'line-height', 'text-align'])
+const properties = new Set(['background-color', 'color', 'border-radius', 'opacity', 'font-size', 'font-family', 'font-weight', 'letter-spacing', 'width', 'height', 'translate', 'display', 'flex-direction', 'gap', 'padding', 'align-items', 'justify-content', 'flex-wrap', 'border-width', 'border-color', 'border-top-color', 'border-right-color', 'border-bottom-color', 'border-left-color', 'border-style', 'rotate', 'overflow', 'line-height', 'text-align'])
 let shaderRuntimeSource: string | null = null
 
 function shaderCacheDir() {
@@ -163,7 +163,8 @@ export function repositoryRuntime(patches: RepositoryPatch[]) {
       for (const p of active) {
         if (p.text === undefined) continue;
         for (const el of document.querySelectorAll(p.selector)) {
-          const text = [...el.childNodes].filter(n => n.nodeType === 3);
+          // Indentation in plain HTML also makes text nodes; only the one with words is the element's text.
+          const text = [...el.childNodes].filter(n => n.nodeType === 3 && (n.textContent.trim() || originals.has(n)));
           if (text.length !== 1) continue;
           const target = text[0]; touched.add(target);
           if (!originals.has(target)) originals.set(target, {original:target.textContent, applied:p.text});
@@ -219,7 +220,8 @@ export async function buildRepositoryDesign(root: string, patches: RepositoryPat
       const next: RepositoryPatch = {
         selector: patch.selector,
         pathname: patch.pathname ?? old?.pathname,
-        css: { ...old?.css, ...patch.css },
+        // An empty value takes an earlier style back off (a deleted layer that was restored).
+        css: Object.fromEntries(Object.entries({ ...old?.css, ...patch.css }).filter(([, value]) => value !== '')),
         text: patch.text ?? old?.text,
         shader: ('shader' in patch) ? patch.shader : old?.shader
       }

@@ -3,10 +3,10 @@ import { discoverRepositoryPages } from './repositoryPages'
 import { copyRepositoryForDesign } from './repositoryDesignCopy'
 import { buildRepositoryDesign, repositoryVersions, repositoryRuntime, type RepositoryPatch } from './repositoryDesignBuild'
 import { promisify } from 'node:util'
-import { mkdir, readFile, writeFile, cp } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, cp, rm } from 'node:fs/promises'
 import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { withLocalPreview, withRepositoryPreview, stopRepositoryPreviews, type RepositoryInput } from './repositoryRunner'
+import { savedDependencyCache, withLocalPreview, withRepositoryDesignCopy, withRepositoryPreview, stopRepositoryPreviews, type RepositoryInput } from './repositoryRunner'
 import { captureRepositoryPreview } from './repositoryPreview'
 import { startPrototypeServer, prototypeIdFromUrl, prototypeRoot } from './prototypes'
 import { openInAgent } from './agentLaunch'
@@ -396,6 +396,8 @@ function rebindPrototypeBranch(frame: BrowserFrame, savedFolder?: string): void 
 }
 
 async function restoreWorkspaceBrowsers(saved: Workspace | null): Promise<void> {
+  // Pages of one repository share a project copy, so they share its running app too.
+  const running = new Map<string, string>()
   for (const browser of saved?.browsers || []) {
     try {
       if (browser.liveRepository && browser.repositoryFolder) {
@@ -403,21 +405,29 @@ async function restoreWorkspaceBrowsers(saved: Workspace | null): Promise<void> 
         const parent = join(app.getPath('userData'), 'repository-worktrees')
         const location = relative(parent, folder)
         const isRepoWorktree = !location.startsWith('..') && !isAbsolute(location)
+        const reopen = async (url: string) => {
+          const tabs = browser.tabs.map(tab => {
+            let route = '/'
+            try { const previous = new URL(tab.url); route = previous.pathname + previous.search + previous.hash } catch {}
+            return {...tab, url: url + route}
+          })
+          const frame = await createBrowser({...browser, tabs})
+          frame.liveRepository = browser.liveRepository
+          branchFolders.set(frame.id, folder)
+          frames.set(frame.id, frame)
+          broadcastFrames()
+          return frame
+        }
         if (isRepoWorktree && existsSync(folder)) {
+          const address = running.get(folder)
+          if (address) { await reopen(address); continue }
+          const dependencyCache = await savedDependencyCache(browser.liveRepository.name)
           await new Promise<void>((resolve, reject) => {
             void withLocalPreview(folder, () => {}, async url => {
-              const tabs = browser.tabs.map(tab => {
-                let route = '/'
-                try { const previous = new URL(tab.url); route = previous.pathname + previous.search + previous.hash } catch {}
-                return {...tab, url: url + route}
-              })
-              const frame = await createBrowser({...browser, tabs})
-              frame.liveRepository = browser.liveRepository
-              branchFolders.set(frame.id, folder)
-              frames.set(frame.id, frame)
-              broadcastFrames()
+              const frame = await reopen(url)
+              running.set(folder, url)
               await new Promise<void>(stop => { liveFrameStops.set(frame.id, stop); resolve() })
-            }).catch(reject)
+            }, { dependencyCache }).catch(reject)
           })
           continue
         }
@@ -615,7 +625,8 @@ function registerIpc(): void {
   })
   ipcMain.handle('vanta:applyRepositoryDesign', async (event, id: string, patches: RepositoryPatch[]) => {
     const folder = branchFolders.get(id), frame = frames.get(id)
-    if (event.sender !== mainWindow?.webContents || !folder || !frame) throw new Error('Select a repository preview.')
+    if (event.sender !== mainWindow?.webContents || !frame) throw new Error('Select a repository preview.')
+    if (!folder) throw new Error('This page has no project copy, so Build can’t save to it. Import the repository again to get one. Your design edits are kept.')
     const version = await buildRepositoryDesign(folder, patches)
     await chromeHost.reloadAndWait(frame.activeTabId)
     const contents = chromeHost.contentsOf(frame.activeTabId)
@@ -1022,20 +1033,26 @@ function registerIpc(): void {
       if (!['github', 'gitlab'].includes(repository.provider) || typeof repository.repo !== 'string') throw new Error('Invalid repository.')
       // The app keeps running after the capture, in a live frame, so the import can lay out its
       // main page flow (and later the full flow) without installing and starting it a second time.
+      // It runs from a project copy that is kept: Build saves design edits there, and the page can reopen later.
+      const folder = join(app.getPath('userData'), 'repository-worktrees', randomUUID())
       return new Promise((resolve, reject) => {
+        let captured = false
         const show = async (url: string) => {
           const frame = await createBrowser({ x: 0, y: 0, width: 1280, height: 800, url })
-          frame.liveRepository = { name: repository.repo, branch: repository.branch, local: false, importPreview: true }
+          frame.liveRepository = { name: repository.repo, branch: repository.branch, local: true, importPreview: true }
+          branchFolders.set(frame.id, folder)
           frames.set(frame.id, frame)
           broadcastFrames()
           scheduleSave()
-          try { resolve(await capture(url)) }
+          try { resolve(await capture(url)); captured = true }
           catch (error) { reject(error); await closeWindow(frame.id).catch(() => undefined); return }
           await new Promise<void>(stop => liveFrameStops.set(frame.id, stop))
         }
-        withRepositoryPreview(repository, text => {
+        withRepositoryDesignCopy(repository, folder, text => {
           if (!event.sender.isDestroyed()) event.sender.send('vanta:repositoryPreviewStatus', requestId, text)
         }, show).catch(reject)
+          // An import that never produced a page leaves no project copy behind.
+          .finally(() => { if (!captured) void rm(folder, { recursive: true, force: true }).catch(() => undefined) })
       })
     }
     return capture()

@@ -1,5 +1,5 @@
 import { spawn, execFile, type ChildProcess } from 'node:child_process'
-import { readFile, access, readdir, rename, rm, mkdir, writeFile } from 'node:fs/promises'
+import { readFile, access, readdir, rename, rm, mkdir, writeFile, cp } from 'node:fs/promises'
 import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { createServer } from 'node:net'
@@ -23,6 +23,14 @@ const exists = (file: string) => access(file).then(() => true, () => false)
 let dependencyCacheRoot = path.join(tmpdir(), 'scobe-repository-dependencies')
 export function setRepositoryDependencyCache(folder: string) { dependencyCacheRoot = folder }
 const dependencyCacheFor = (input: RepositoryInput) => path.join(dependencyCacheRoot, `${input.provider}-${input.repo.toLowerCase().replace(/[^a-z0-9._-]+/g, '-')}`)
+/** Installed dependencies kept from an earlier preview of this repository, whichever provider it came from. */
+export async function savedDependencyCache(repo: string) {
+  for (const provider of ['github', 'gitlab'] as const) {
+    const folder = dependencyCacheFor({ provider, repo })
+    if (await exists(path.join(folder, 'node_modules'))) return folder
+  }
+  return undefined
+}
 async function dependencyKey(root: string) {
   const hash = createHash('sha256')
   for (const name of ['package.json', 'package-lock.json', 'npm-shrinkwrap.json', 'yarn.lock', 'pnpm-lock.yaml']) hash.update(name).update(await readFile(path.join(root, name)).catch(() => ''))
@@ -57,6 +65,16 @@ export async function withRepositoryPreview<T>(input: RepositoryInput, status: (
     : await downloadGithubRepo({ ...input, token: await githubSessionToken() })
   try { return await withLocalPreview(downloaded.scanRoot, status, capture, { dependencyCache: dependencyCacheFor(input) }) }
   finally { await cleanupGithubTemp(downloaded.extractRoot) }
+}
+
+/** Like withRepositoryPreview, but runs from a copy in `folder` that is kept, so Build has a project to save design edits in. */
+export async function withRepositoryDesignCopy<T>(input: RepositoryInput, folder: string, status: (text: string) => void, capture: (url: string) => Promise<T>): Promise<T> {
+  status('Downloading repository for the component preview…')
+  const downloaded = input.provider === 'gitlab' ? await downloadGitLabRepo(input)
+    : await downloadGithubRepo({ ...input, token: await githubSessionToken() })
+  try { await cp(downloaded.scanRoot, folder, { recursive: true }) }
+  finally { await cleanupGithubTemp(downloaded.extractRoot) }
+  return withLocalPreview(folder, status, capture, { dependencyCache: dependencyCacheFor(input) })
 }
 
 export async function withLocalPreview<T>(scanRoot: string, status: (message: string) => void, capture: (url: string) => Promise<T>, options: { dependencyCache?: string } = {}): Promise<T> {

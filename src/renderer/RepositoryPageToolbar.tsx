@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { Play, Square, Scan, Maximize2, Pencil, Columns2, Trash2, ChevronDown, Loader2, GitBranch, Monitor, Tablet, Smartphone, Presentation, Waypoints, Copy } from 'lucide-react'
+import { Play, Square, Scan, Maximize2, Pencil, Columns2, Trash2, ChevronDown, Loader2, GitBranch, Monitor, Tablet, Smartphone, Presentation, Waypoints, Copy, X } from 'lucide-react'
 import { DEVICE_PRESETS } from '../shared/framePresets'
 import { OpenInAgent } from './OpenInAgent'
 import { AGENT_NAMES, AGENT_TARGETS, type AgentTarget } from '../shared/agentHandoff'
 import './repositoryPageToolbar.css'
 
-export function RepositoryPageToolbar({ size, onResize, onOpenAgent, onExpandFlow, live, busy, changes, onToggle, onSelect, onExtract, onFullscreen, onCompare, onDiscard, onBuild, onBranch, recording, onRecord, flowSteps = [], comparing = false, discardLabel = 'Discard pending edits' }: {
+export function RepositoryPageToolbar({ size, onResize, onOpenAgent, onExpandFlow, live, busy, note, onDismissNote, changes, onToggle, onSelect, onExtract, onFullscreen, onCompare, onDiscard, onBuild, onBranch, recording, onRecord, flowSteps = [], comparing = false, discardLabel = 'Discard pending edits' }: {
   comparing?: boolean
   discardLabel?: string
   flowSteps?: import('../main/flowRecording').FlowStep[]
@@ -17,6 +17,8 @@ export function RepositoryPageToolbar({ size, onResize, onOpenAgent, onExpandFlo
   onRecord?: () => void
   live: boolean
   busy: string
+  note?: string
+  onDismissNote?: () => void
   changes: string[]
   onToggle: () => void
   onSelect: () => void
@@ -52,6 +54,7 @@ export function RepositoryPageToolbar({ size, onResize, onOpenAgent, onExpandFlo
   }, [])
   return <div ref={root} className="repo-page-toolbar" data-chrome-overlay="" role="toolbar" aria-label="Repository page">
     {recording && <div className="flow-recording-strip" aria-label="Recorded flow steps">{flowSteps.map((step,index)=><figure key={index} title={step.label}><img src={step.image} alt={step.label}/><figcaption>{index+1}</figcaption></figure>)}</div>}
+    {note && !menu && <div className="repo-toolbar-note" data-chrome-overlay="" role="status"><span>{note}</span><button aria-label="Dismiss" onClick={onDismissNote}><X/></button></div>}
     <button className="repo-icon" title={live ? 'Stop preview and design' : 'Play live preview'} aria-label={live ? 'Stop preview and design' : 'Play live preview'} disabled={!!busy} onClick={onToggle}>{live ? <Square/> : <Play/>}</button>
     {onRecord && <button disabled={!live || !!busy} onClick={onRecord}>{recording ? 'Stop recording' : 'Record flow'}</button>}
     <i/>
