@@ -511,7 +511,11 @@
 /* Profile: the chevron bubble sits right against the avatar, on Home and in files. */
 .app .home-titlebar-profile .sidebar-profile-trigger.is-compact { gap: 0; }
 .app.has-file-strip .sidebar-profile-trigger:not(.is-compact) { gap: 0; }
-.app.has-file-strip .sidebar-profile-trigger:not(.is-compact) .sidebar-profile-chevron { display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--hover-3, #e8e8e8);color:var(--text); }
+.app.has-file-strip .sidebar-profile-trigger:not(.is-compact) .sidebar-profile-chevron { display:grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--hover-3, #e8e8e8);color:var(--text); }
+.app.has-file-strip .sidebar-profile-trigger:not(.is-compact) .sidebar-profile-chevron svg { width:10px;height:10px; }
+/* The bubble is smaller than the avatar; the button still takes clicks as wide as before. */
+.app.has-file-strip .sidebar-profile-trigger:not(.is-compact) { position:relative; }
+.app.has-file-strip .sidebar-profile-trigger:not(.is-compact)::after { content:'';position:absolute;inset:0 -4px 0 0; }
 .app.has-file-strip .sidebar-profile-trigger:not(.is-compact):hover .sidebar-profile-chevron { background:color-mix(in srgb, var(--text) 14%, transparent); }
 /* Home sidebar hover: a light wash, clearly lighter than the selected row. */
 .paper-home .dashboard-link:hover:not([aria-current='page']) { background: color-mix(in srgb, var(--hover-3) 35%, transparent); }
