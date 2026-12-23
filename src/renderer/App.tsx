@@ -5510,7 +5510,7 @@ export function App() {
         const board = nearSystemId ? designRef.current.find(node => !node.parentId && isStyleGuideBoard(node, nearSystemId) && (node.pageId || DEFAULT_PAGE.id) === activePageRef.current) : undefined
         const x = board ? Math.round(board.x + (board.width || 0) + 240) : Math.round(center.x - 640)
         const y = board ? Math.round(board.y) : Math.max(Math.round(center.y - 400), ...browsersRef.current.map(frame=>frame.y+frame.height+160), Math.round(center.y - 400))
-        let source = browsersRef.current.find(frame => repo && frame.liveRepository?.name === repo.repo && frame.liveRepository.importPreview)
+        let source: import('../shared/types').BrowserFrame | undefined = browsersRef.current.find(frame => repo && frame.liveRepository?.name === repo.repo && frame.liveRepository.importPreview)
           || related[0]
           || liveFrames[0]
         let fresh = false

@@ -591,7 +591,7 @@ function apply(patches: Array<{ selector: string; pathname?: string; shader?: Re
   const jobs: Promise<void>[] = []
   for (const patch of active) {
     if (patch.shader === undefined) continue
-    for (const [index, el] of [...document.querySelectorAll(patch.selector)].entries()) {
+    for (const [index, el] of Array.from(document.querySelectorAll(patch.selector)).entries()) {
       if (!(el instanceof HTMLElement)) continue
       const key = `${patch.pathname || ''}|${patch.selector}|${index}`
       if (patch.shader === null) {

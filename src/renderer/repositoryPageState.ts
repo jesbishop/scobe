@@ -115,8 +115,10 @@ export function repositoryCaptureHasContent(nodes: DesignNode[], frameId: string
   const owned = nodes.filter((node) => node.liveSourceFrame === frameId)
   if (!owned.length) return false
   if (owned.some((node) => node.type === 'text' && String(node.text || '').trim())) return true
-  if (owned.some((node) => node.type === 'image' || node.type === 'svg' || node.type === 'icon')) return true
-  if (owned.some((node) => node.type === 'component' || node.type === 'instance')) return true
+  // Captures can carry node types outside the DesignNode union, so compare them as plain strings.
+  const typeOf = (node: DesignNode): string => node.type
+  if (owned.some((node) => ['image', 'svg', 'icon'].includes(typeOf(node)))) return true
+  if (owned.some((node) => ['component', 'instance'].includes(typeOf(node)))) return true
   const substance = owned.filter((node) => !node.repositoryViewport)
   // Blank shells are usually a viewport + one empty page frame (sometimes one empty body).
   if (substance.length <= 2) return false
@@ -141,7 +143,7 @@ export function repositoryCaptureLooksWrong(nodes: DesignNode[], frameId: string
     if (avg > 22) return true
   }
   const icons = owned.filter((node) =>
-    (node.type === 'icon' || node.name === 'icon') && (node.width || 0) > 0
+    ((node.type as string) === 'icon' || node.name === 'icon') && (node.width || 0) > 0
   )
   if (icons.length >= 3) {
     const avg = icons.reduce((sum, node) => sum + (node.width || 0), 0) / icons.length
