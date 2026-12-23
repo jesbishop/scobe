@@ -11,7 +11,6 @@ import {CanvasViewMenu} from './CanvasViewMenu'
 import type {ComponentLibraryFile} from './componentLibrary'
 import type {ClosedFileSummary} from './closedFiles'
 import {loadClosedFile} from './closedFiles'
-import {OPEN_WORKSPACE_SEARCH} from './RepositoryPages'
 import { ComponentAssets } from './ComponentAssets'
 import { DesignSystemPanel } from './DesignSystemPanel'
 import { DevModePanel } from './DevModePanel'
@@ -24,7 +23,7 @@ import { FileMenuItems } from './HomeFileMenu'
 import { IS_WEB } from './platform'
 import { GetSnapshotDialog } from './GetSnapshotDialog'
 import { PLACEHOLDER_COVERS, placeholderCover } from './placeholderCovers'
-import { Compass as LuCompass, Home as LuHome, Clock as LuClock, Star as LuStar, ChevronDown as LuChevronDown, ChevronRight as LuChevronRight, ChevronsUpDown as LuChevronsUpDown, Plus as LuPlus, Search as LuSearch, LayoutGrid as LuLayoutGrid, List as LuList, Pin as LuPin, Sparkles as LuSparkles, Frame as LuFrame, LayoutTemplate as LuLayoutTemplate } from 'lucide-react'
+import { Compass as LuCompass, Home as LuHome, Clock as LuClock, Star as LuStar, ChevronDown as LuChevronDown, ChevronRight as LuChevronRight, ChevronsUpDown as LuChevronsUpDown, Plus as LuPlus, LayoutGrid as LuLayoutGrid, List as LuList, Pin as LuPin, Sparkles as LuSparkles, Frame as LuFrame, LayoutTemplate as LuLayoutTemplate } from 'lucide-react'
 import { createPortal } from 'react-dom'
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { VariablesPanel } from './VariablesPanel'
@@ -334,7 +333,7 @@ export function FileTabs({
   return (
     <header className="file-tabs">
       {activeId === '' && !newTabActive ? (
-        <div className="home-titlebar-profile"><button type="button" className="home-titlebar-logo" title="Scobe home" aria-label="Scobe home" aria-current="page" onClick={onHome}><VantaLogo height={18}/></button><button type="button" className="home-titlebar-search" title="Search" aria-label="Search files, folders, layers and history" onClick={()=>{window.dispatchEvent(new CustomEvent(OPEN_WORKSPACE_SEARCH,{detail:'All'}))}}><LuSearch size={15} strokeWidth={2}/></button></div>
+        <div className="home-titlebar-profile"><button type="button" className="home-titlebar-logo" title="Scobe home" aria-label="Scobe home" aria-current="page" onClick={onHome}><VantaLogo height={18}/></button></div>
       ) : (
         <button type="button" className="file-tab home-tab" title="Recents" onClick={onHome}>
           <IconHome size={18} />

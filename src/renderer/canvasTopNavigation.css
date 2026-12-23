@@ -983,11 +983,6 @@
 [data-theme='dark'] .paper-home .dashboard-rail-profile .rail-profile .rail-profile-name { color: #f2f2f2; }
 /* A round search button at the right of the Home title bar, lined up with the rail's right padding. */
 .app.is-home-view .home-titlebar-profile { padding-right: 12px; }
-.home-titlebar-search { display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin-left: auto; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #141414; cursor: pointer; -webkit-app-region: no-drag; transition: background-color .12s ease; }
-.home-titlebar-search:hover { background: transparent; color: #000; }
-.home-titlebar-search:focus-visible { outline: 2px solid #304D7A; outline-offset: 2px; }
-[data-theme='dark'] .home-titlebar-search { background: transparent; color: #f2f2f2; }
-[data-theme='dark'] .home-titlebar-search:hover { background: transparent; color: #fff; }
 /* Placeholder covers fill the preview edge to edge (inside the white frame). */
 .paper-home .home-grid:not(.is-list-view) .home-file-preview img.is-cover, .home-file-preview img.is-cover { object-fit: cover; object-position: center; padding: 0; }
 /* A little more room between the logo / search row and the rail below it. */
@@ -995,10 +990,6 @@
 .has-file-strip .home-titlebar-profile .file-tab.home-tab.home-titlebar-home { flex: none; width: 34px; min-width: 34px; max-width: 34px; height: 34px; padding: 0; display: grid; place-items: center; background: transparent; color: #141414; -webkit-app-region: no-drag; }
 [data-theme='dark'] .has-file-strip .home-titlebar-profile .file-tab.home-tab.home-titlebar-home { color: #f2f2f2; }
 /* The search button at the top left: a circle with a thin stroke. */
-.home-titlebar-search { width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1px #dedede; }
-.home-titlebar-search:hover { box-shadow: inset 0 0 0 1px #c8c8c8; }
-[data-theme='dark'] .home-titlebar-search { box-shadow: inset 0 0 0 1px #3a3a3a; }
-[data-theme='dark'] .home-titlebar-search:hover { box-shadow: inset 0 0 0 1px #505050; }
 /* File covers fill the whole preview (inside the white frame), with no grey margin around them. */
 .paper-home .home-grid:not(.is-list-view) .home-file-preview img { width: 100%; height: 100%; object-fit: cover; object-position: center; padding: 0; }
 /* Page title: a touch smaller; a compact copy slides into the toolbar once you scroll past it. */
@@ -1054,8 +1045,6 @@
 /* Home: the logo and search sit a little lower in the title bar. */
 .app.is-home-view .home-titlebar-profile > * { position: relative; top: 6px; }
 /* The search circle: a black stroke (light in dark mode). */
-.home-titlebar-search, .home-titlebar-search:hover { box-shadow: inset 0 0 0 1px #000000; }
-[data-theme='dark'] .home-titlebar-search, [data-theme='dark'] .home-titlebar-search:hover { box-shadow: inset 0 0 0 1px #f2f2f2; }
 /* The left file-name row sits at the same height as the profile row in the right sidebar. */
 .app.has-file-strip .leftbar-panel .leftbar-filehead { padding-top: 10px; }
 /* The Design system / Variables switch starts level with Copy link in the right sidebar, in both views. */
@@ -1206,8 +1195,6 @@ html[data-tab-size='large'] .has-file-strip .file-tabs-list .file-tab svg { widt
 .paper-home .home-toolbar .home-search:focus-within, .paper-home .home-tools .home-search:focus-within { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .3), 0 0 0 2px #1e2b5e33; }
 [data-theme='dark'] .paper-home .home-toolbar .home-search:focus-within, [data-theme='dark'] .paper-home .home-tools .home-search:focus-within { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
 /* Home's search button (opens the workspace search): a lighter fill on hover. */
-.home-titlebar-search:hover { background: rgba(0, 0, 0, .06); }
-[data-theme='dark'] .home-titlebar-search:hover { background: rgba(255, 255, 255, .12); }
 /* The Pages right-click menu: Scobe's grey popup in light mode and dark grey in dark mode (not the white Home menu). */
 .home-file-context.home-file-menu.page-context-menu { width: 220px; background: var(--home-menu-bg); border-color: rgba(0, 0, 0, .06); }
 .home-file-context.home-file-menu.page-context-menu > button { height: 30px; color: #1b1b1b; }
@@ -1258,6 +1245,9 @@ html[data-tab-size='large'] .has-file-strip .file-tabs-list .file-tab svg { widt
    The side panels keep starting below the bar. This only applies while both side panels are open. */
 .app.has-file-strip .file-tabs { box-sizing: border-box; padding-bottom: 9px; }
 .app.has-file-strip .file-tabs > .home-tab, .app.has-file-strip .file-tabs-list { height: 39px; }
+/* The line beside the home icon runs on through the 9px below it, so it meets the rail's line with no gap. */
+.app.has-file-strip .file-tabs > .home-tab { box-shadow: none; overflow: visible; }
+.app.has-file-strip .file-tabs > .home-tab::after { content: ''; position: absolute; top: 0; right: 0; bottom: -9px; width: 1px; background: var(--line); pointer-events: none; }
 .app.has-file-strip .titlebar-history-logo { top: 11.5px; color: var(--muted); }
 .app.has-file-strip .workspace-page { margin-top: -23.5px; -webkit-app-region: no-drag; }
 /* The bar stays above the page (z-index 500) but goes see-through, with the window painted the bar colour behind it,
@@ -1271,7 +1261,7 @@ html[data-tab-size='large'] .has-file-strip .file-tabs-list .file-tab svg { widt
    the tabs (and the + button) end at 34.5px, and the canvas starts 4px under them, at 38.5px. */
 .app.has-file-strip .workspace:has(.leftbar.is-panel-collapsed) .workspace-page,
 .app.has-file-strip .workspace:has(.rightbar.is-collapsed) .workspace-page { margin-top: -9.5px; }
-/* Home: the logo block keeps its full-height white background, and its logo and search button sit on the same 19.5px line. */
+/* Home: the logo block keeps its full-height white background, behind the logo. */
 .app.is-home-view .home-titlebar-profile { height: 48px; margin-bottom: -9px; }
-/* The logo sits as far from the top of the window as from the left (17px); Search stays centred on it. */
+/* The logo sits as far from the top of the window as from the left (17px). */
 .app.is-home-view .home-titlebar-profile > * { top: 2px; }
