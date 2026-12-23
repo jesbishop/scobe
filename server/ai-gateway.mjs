@@ -170,7 +170,7 @@ export function createGateway(env = process.env, fetcher = fetch) {
       if (!Array.isArray(emails) || !emails.length || emails.length > 20) throw fail(400, 'Add between 1 and 20 email addresses.');
       if (!inviteRoles.has(role)) throw fail(400, 'Choose Admin, Editor or Viewer.');
       const clean = [...new Set(emails.map(email => typeof email === 'string' ? email.trim().toLowerCase() : ''))];
-      if (clean.some(email => email.length > 254 || !/^[^s@]+@[^s@]+.[^s@]+$/.test(email))) throw fail(400, 'One of the email addresses is not valid.');
+      if (clean.some(email => email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) throw fail(400, 'One of the email addresses is not valid.');
       const own = (req.scobeEmail || '').toLowerCase();
       const targets = clean.filter(email => email !== own);
       if (!targets.length) throw fail(400, 'You are already on your team.');

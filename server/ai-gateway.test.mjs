@@ -132,6 +132,14 @@ test('chat validation distinguishes long history from invalid transport without 
   } finally { await f.close(); }
 });
 
+test('invite email check accepts real addresses and rejects malformed ones', async () => {
+  const f = await fixture(); try {
+    const invite = email => fetch(f.base + '/invites', request({ emails: [email], role: 'viewer' })).then(result => result.status);
+    for (const email of ['jesse@example.test', 'sam.ross@sales.example.test', 'first+tag@example.co.uk', ' Spaces@Example.test ', 'a@b.co']) assert.equal(await invite(email), 200, email);
+    for (const email of ['jesse', 'jesse@example', '@example.test', 'jesse@', 'jesse@@example.test', 'two words@example.test', 'jesse@exam ple.test', 'jesse@example.', '']) assert.equal(await invite(email), 400, email);
+  } finally { await f.close(); }
+});
+
 test('sends team invites with the service role and records them', async () => {
   const f = await fixture(); try {
     const result = await fetch(f.base + '/invites', request({ emails: ['New@Example.test', 'member@example.test', 'owner@example.test'], role: 'editor' }));
