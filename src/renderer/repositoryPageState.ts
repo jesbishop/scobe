@@ -78,13 +78,20 @@ function subtreeExtent(nodes: DesignNode[], rootId: string): { width: number; he
  * Never uniformly scale: that smooshed a correct 1280 layout whenever one overflow child
  * inflated the subtree extent. Overflow is clipped by `repositoryViewport` instead.
  * Clears Fill/Hug sizing so a later reflow can't inflate the editing surface.
+ * Returns the same array when everything already fits, so callers can skip saving.
  */
 export function fitRepositoryPageToFrame(nodes: DesignNode[], pageId: string, frameWidth: number): DesignNode[] {
   const page = nodes.find((node) => node.id === pageId)
   if (!page || !(frameWidth > 0)) return nodes
   const extent = subtreeExtent(nodes, pageId)
+  const fits = (node: DesignNode) => {
+    if (node.layoutSizingH || node.layoutSizingV) return false
+    if (node.id === pageId) return node.width === frameWidth && !node.layout
+    return !node.layout || node.layout.mode === 'none' || (node.layout.sizingH === 'fixed' && node.layout.sizingV === 'fixed')
+  }
+  if (nodes.every((node) => !extent.ids.has(node.id) || fits(node))) return nodes
   return nodes.map((node) => {
-    if (!extent.ids.has(node.id)) return node
+    if (!extent.ids.has(node.id) || fits(node)) return node
     const next: DesignNode = {
       ...node,
       layoutSizingH: undefined,

@@ -21,6 +21,8 @@ test('captures more than 24 components and named responsive templates across saf
   })
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
   const browser = await chromium.launch({ headless: true, channel: process.env.SCOBE_TEST_BROWSER_CHANNEL || undefined })
+    // Without this, a missing test browser leaves the server open and the run never ends.
+    .catch(error => { server.close(); throw error })
   const windows = []
   globalThis.__previewBrowserWindow = class {
     constructor() {

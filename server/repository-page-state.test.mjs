@@ -68,20 +68,26 @@ test('wrapRepositoryViewport always clips to the live frame size',()=>{
  assert.equal(page.parentId,'viewport')
  assert.equal(page.x,0)
  assert.equal(page.y,0)
- // Keep Live pixels: wrap clips/scrolls; do not uniformly scale the capture.
- assert.equal(page.width,1400)
+ // The page root is pinned to the live frame's width; everything inside keeps its Live pixels
+ // (see fitRepositoryPageToFrame: never uniformly scale, overflow is clipped by the viewport).
+ assert.equal(page.width,frame.width)
+ assert.equal(page.height,700)
  assert.equal(child.width,100)
+ assert.equal(child.height,20)
  assert.equal(wrapRepositoryViewport(wrapped,frame,'again'),wrapped,'already wrapped pages stay put')
 })
-test('fitRepositoryPageToFrame scales typography with geometry',()=>{
+test('fitRepositoryPageToFrame pins the page width and never scales what is inside',()=>{
  const {fitRepositoryPageToFrame}=module.exports
  const nodes=[
-  {id:'page',type:'frame',x:0,y:0,width:2000,height:1000},
+  {id:'page',type:'frame',x:0,y:0,width:2000,height:1000,layoutSizingH:'fill',layoutSizingV:'hug'},
   {id:'title',type:'text',parentId:'page',x:100,y:50,width:400,height:40,fontSize:32,text:'Hello'}
  ]
  const fitted=fitRepositoryPageToFrame(nodes,'page',1000)
  assert.equal(fitted[0].width,1000)
- assert.equal(fitted[0].height,500)
- assert.equal(fitted[1].x,50)
- assert.equal(fitted[1].fontSize,16)
+ assert.equal(fitted[0].height,1000)
+ // Fill/Hug is cleared so a later reflow can't inflate the page again.
+ assert.equal(fitted[0].layoutSizingH,undefined)
+ assert.equal(fitted[0].layoutSizingV,undefined)
+ const {x,y,width,height,fontSize}=fitted[1]
+ assert.deepEqual({x,y,width,height,fontSize},{x:100,y:50,width:400,height:40,fontSize:32})
 })

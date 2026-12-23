@@ -14,10 +14,21 @@ function pending() {
   return { promise, resolve, reject }
 }
 
+// The build is paced so people can watch it (streamRepositoryBuild), so wait for a result, not a fixed time.
+async function until(find, what) {
+  const deadline = Date.now() + 5000
+  for (;;) {
+    const found = find()
+    if (found) return found
+    if (Date.now() > deadline) assert.fail('Timed out waiting for ' + what)
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+}
+
 test('preview reaches the canvas before the repository download and survives an archive failure', async () => {
   const compiled = await build({
     stdin: {
-      contents: "export * from './src/renderer/repositoryDesignSystem'; export * from './src/shared/repositoryComponents'",
+      contents: "export * from './src/renderer/repositoryDesignSystem'; export * from './src/shared/repositoryComponents'; export { readImport } from './src/renderer/importProgress'",
       resolveDir: root, loader: 'ts'
     },
     bundle: true, format: 'cjs', platform: 'node', write: false,
@@ -42,11 +53,12 @@ test('preview reaches the canvas before the repository download and survives an 
   })
   const module = { exports: {} }
   new Function('module', 'exports', 'require', compiled.outputFiles[0].text)(module, module.exports, require)
-  const { importRepositoryProgressively, refreshRepositoryComponents } = module.exports
+  const { importRepositoryProgressively, refreshRepositoryComponents, readImport } = module.exports
   const archive = pending()
   const capture = pending()
   const events = []
   const statuses = []
+  const placed = []
   const app = new EventTarget()
   app.setInterval = (...args) => setInterval(...args).unref()
   app.clearInterval = clearInterval
@@ -56,6 +68,9 @@ test('preview reaches the canvas before the repository download and survives an 
   let publishFirst
   app.vanta = {
     importDesignSystemGithub: () => archive.promise,
+    repositoryPages: async () => ({
+      pages: [{ path: '/', name: 'Home', category: 'Home', thumbnail: '', links: [] }], skipped: [], limited: false
+    }),
     captureRepositoryPreview: (_url, first) => {
       publishFirst = first
       return capture.promise
@@ -63,6 +78,8 @@ test('preview reaches the canvas before the repository download and survives an 
   }
   app.addEventListener('scobe:design-system-components', (event) => events.push(event.detail))
   app.addEventListener('scobe:repository-import-status', (event) => statuses.push(event.detail.text))
+
+  app.addEventListener('scobe:place-repository-pages', (event) => placed.push(event.detail))
 
   const originalWindow = globalThis.window
   globalThis.window = app
@@ -75,21 +92,25 @@ test('preview reaches the canvas before the repository download and survives an 
     publishFirst([component('Toolbar')])
     assert.equal(events[0].partial, true)
     assert.equal(events[0].nodes.filter(n => n.componentDefinition).length, 0, 'category frames arrive before components')
-    await new Promise(resolve => setTimeout(resolve, 110))
-    const firstBuilt = events.find(e => e.nodes.some(n => n.componentDefinition))
+    const firstBuilt = await until(() => events.find(e => e.nodes.some(n => n.componentDefinition)), 'the first component')
     assert.equal(firstBuilt.nodes.find(n => n.componentDefinition).name, 'Toolbar')
 
     capture.resolve([component('Toolbar'), component('Sidebar')])
-    await new Promise(resolve => setTimeout(resolve, 150))
-    const finished = events.find(e => !e.partial)
-    assert.ok(finished)
+    const finished = await until(() => events.find(e => !e.partial), 'the finished build')
+    assert.deepEqual(placed.map(p => p.pages.map(page => page.path)), [['/']], 'the start page is placed once')
     assert.equal(finished.nodes.filter(n => n.componentDefinition).length, 2)
     const refreshed = refreshRepositoryComponents(firstBuilt.nodes, finished.nodes, finished.systemId)
     assert.equal(refreshed.find(n => n.name === 'Toolbar' && n.componentDefinition).componentDefinition.id, firstBuilt.nodes.find(n => n.componentDefinition).componentDefinition.id)
 
     archive.reject(new Error('The archive timed out'))
     await completion
-    assert.match(statuses.at(-1), /Captured components were kept.*timed out/)
+    // The sidebar chat narrates the import, and the canvas banner stays empty while it does.
+    const kept = readImport('fixture')
+    assert.equal(kept.status, 'done', 'captured components are kept when the download fails')
+    assert.match(kept.error, /timed out/)
+    assert.match(kept.messages.at(-1).text, /timed out/i)
+    assert.equal(kept.built, 2)
+    assert.ok(statuses.every(text => text === ''))
     let foundations = 0
     app.addEventListener('scobe:repository-foundations', () => foundations++)
     app.vanta.importDesignSystemGithub = async () => ({
@@ -104,7 +125,10 @@ test('preview reaches the canvas before the repository download and survives an 
     await importRepositoryProgressively('fixture-2', 'page1', { provider: 'github', repo: 'example/app' },
       undefined, () => {})
     assert.ok(foundations >= 2, 'foundations publish at start and after repository styles arrive')
-    assert.match(statuses.at(-1), /Imported 1 components/)
+    const complete = readImport('fixture-2')
+    assert.equal(complete.status, 'done')
+    assert.equal(complete.error, undefined)
+    assert.match(complete.messages.at(-1).text, /All done\. .* has 1 component\./)
   } finally {
     if (originalWindow === undefined) delete globalThis.window
     else globalThis.window = originalWindow
