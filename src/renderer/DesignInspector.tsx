@@ -1,3 +1,10 @@
+import {VectorPathPanel} from './VectorPathEditing'
+import {PageStyles} from './PageStyles'
+import {Unlink2} from 'lucide-react'
+import {readVariables} from './variableStore'
+import {VariableField,VariableInspectorProvider,useVariableInspector,currentVariableFile} from './VariableLibrary'
+import { ComponentProperties } from './ComponentProperties'
+import { ellipseArcInitialized } from '../shared/ellipseGeometry'
 import {
   useCallback,
   useEffect,
@@ -83,6 +90,7 @@ import { FillRow, SliderField, StrokeWeightIcon } from './InspectorFields'
 import { FrameDevicePicker } from './FrameDevicePicker'
 import { FramePresetsPanel } from './FramePresetsPanel'
 import { ShaderEditor } from './ShaderEditor'
+import { effectStylePatch, FILE_STYLES_EVENT, isEffectStyle, readFileStyles, textStylePatch, type FileStyle } from './styleStore'
 import { isTextOnPath } from './textPath'
 import { measureTextLines } from './textLayout'
 import { TextAlignIcon, TextVAlignIcon, TypeSettingsIcon, TypeSettingsPopup } from './TypeSettings'
@@ -131,7 +139,14 @@ export function withAlpha(hex: string, alpha = 1): string {
   return `rgba(${r}, ${g}, ${b}, ${Math.max(0, Math.min(1, alpha))})`
 }
 
-export function DesignInspector({
+function colorVariableLabel(variable:{collectionId:string;group:string;name:string},node:DesignNode|null){
+ const state=readVariables(currentVariableFile()),collection=state.collections.find(c=>c.id===variable.collectionId)
+ const mode=collection?.modes.find(m=>m.id===(node?.variableModes?.[collection.id]||collection.activeModeId||collection.defaultModeId))
+ return [variable.group,variable.name,mode?.appearance?mode.appearance+'mode':undefined].filter(Boolean).join('/')
+}
+export function DesignInspector(props: Parameters<typeof DesignInspectorInner>[0]) { const ancestors:DesignNode[]=[];const seen=new Set<string>();let current=props.node;while(current&&!seen.has(current.id)){seen.add(current.id);ancestors.unshift(current);current=props.nodes?.find(n=>n.id===current?.parentId)||null}const displayNode=props.node?{...props.node,variableModes:Object.assign({},...ancestors.map(n=>n.variableModes||{}))}:null;return <VariableInspectorProvider node={displayNode} patch={patch=>props.node&&props.onPatchNode(props.node.id,patch)}><DesignInspectorInner {...props}/></VariableInspectorProvider> }
+
+function DesignInspectorInner({
   page,
   node,
   nodes = [],
@@ -254,6 +269,8 @@ export function DesignInspector({
 
     return (
       <>
+        {node.type==='path'&&node.svgMarkup&&<VectorPathPanel node={node} onPatch={patch=>onPatchNode(node.id,patch)}/>}
+        {node.type==='text'&&<section className="prop-section prop-text-variable-content"><div className="prop-pos-label">Content</div><div className="prop-text-content-field"><input aria-label="Text content" value={node.text||''} onChange={e=>onPatchNode(node.id,{text:e.target.value})}/><VariableField field="text" type="string"/></div></section>}
         {isArtboard && (
           <FrameDevicePicker
             width={box.width}
@@ -434,7 +451,7 @@ export function DesignInspector({
           opacity={(node.opacity ?? 1) * 100}
           blend={normalizeBlendMode(node.blendMode)}
           radii={
-            isBox || isText || node.type === 'polygon' || node.type === 'star'
+            isBox || isText || node.type === 'polygon' || node.type === 'star' || (node.type==='path'&&Boolean(node.svgMarkup))
               ? resolveCornerRadii(node, isSection ? 2 : 0)
               : undefined
           }
@@ -444,7 +461,7 @@ export function DesignInspector({
           onOpacity={(opacity) => onPatchNode(node.id, { opacity: opacity / 100 })}
           onBlend={(blendMode) => onPatchNode(node.id, { blendMode })}
           onRadii={
-            isBox || isText || node.type === 'polygon' || node.type === 'star'
+            isBox || isText || node.type === 'polygon' || node.type === 'star' || (node.type==='path'&&Boolean(node.svgMarkup))
               ? (next, mode) => {
                   onPatchNode(node.id, {
                     radius: next.tl,
@@ -456,11 +473,11 @@ export function DesignInspector({
         />
         {(node.type === 'polygon' || node.type === 'star') && <section className="prop-section">
           <div className="prop-arc-fields" style={{gridTemplateColumns:node.type === 'star' ? 'repeat(2,minmax(0,1fr))' : 'minmax(0,1fr)'}}>
-            <div><div className="prop-pos-label">Count</div><NumField prefix="⌗" value={node.type === 'star' ? node.starCount ?? 5 : node.polygonCount ?? 3} onChange={value => onPatchNode(node.id,node.type === 'star' ? { starCount:Math.max(3,Math.min(60,Math.round(value))) } : { polygonCount:Math.max(3,Math.min(60,Math.round(value))) })} /></div>
-            {node.type === 'star' && <div><div className="prop-pos-label">Ratio</div><NumField suffix="%" value={(node.starRatio ?? .382)*100} onChange={value => onPatchNode(node.id,{starRatio:Math.max(.01,Math.min(.99,value/100))})} /></div>}
+            <div><div className="prop-pos-label">Count</div><NumField variableField={node.type==='star'?'starCount':'polygonCount'} prefix="⌗" value={node.type === 'star' ? node.starCount ?? 5 : node.polygonCount ?? 3} onChange={value => onPatchNode(node.id,node.type === 'star' ? { starCount:Math.max(3,Math.min(60,Math.round(value))) } : { polygonCount:Math.max(3,Math.min(60,Math.round(value))) })} /></div>
+            {node.type === 'star' && <div><div className="prop-pos-label">Ratio</div><NumField variableField="starRatio" suffix="%" value={(node.starRatio ?? .382)*100} onChange={value => onPatchNode(node.id,{starRatio:Math.max(.01,Math.min(.99,value/100))})} /></div>}
           </div>
         </section>}
-        {node.type === 'ellipse' && <section className="prop-section prop-arc-section">
+        {node.type === 'ellipse' && ellipseArcInitialized(node) && <section className="prop-section prop-arc-section">
           <div className="prop-section-head">Arc</div>
           <div className="prop-arc-fields">
             <div title="Start angle"><NumField suffix="°" value={node.arcStart || 0} onChange={value => onPatchNode(node.id, { arcStart: ((value % 360) + 360) % 360 })} /><span>Start</span></div>
@@ -555,7 +572,7 @@ export function DesignInspector({
             onChange={(layoutGrids) => onPatchNode(node.id, { layoutGrids })}
           />
         )}
-        <SelectionColorsBlock node={node} nodes={nodes} onPatchNode={onPatchNode} onPatchMany={onPatchMany} />
+        <SelectionColorsBlock node={node} nodes={nodes} ids={alignIds} onPatchNode={onPatchNode} onPatchMany={onPatchMany} />
         <ExportBlock
           key={node.id}
           name={node.name || (node.type === 'frame' ? 'Frame' : node.type)}
@@ -577,9 +594,6 @@ export function DesignInspector({
   if (browser) {
     return (
       <>
-        <div className="prop-node-head">
-          <div className="prop-node-title">Browser</div>
-        </div>
         <PositionBlock
           x={browser.x}
           y={browser.y}
@@ -618,6 +632,7 @@ export function DesignInspector({
           onToggleHidden={() => onPatchPage({ fillHidden: !page.fillHidden })}
         />
       </section>
+      <PageStyles/>
       <section className="prop-section prop-section-mcp">
         <div className="prop-section-head">MCP</div>
         <button type="button" className="prop-copy-link" onClick={() => window.dispatchEvent(new Event('scobe:open-mcp'))}>Connect your agent</button>
@@ -770,8 +785,8 @@ function PositionBlock({
       </div>
       <div className="prop-pos-label">Position</div>
       <div className="prop-pos-row">
-        <NumField prefix="X" value={x} onChange={(next) => onChange({ x: next })} />
-        <NumField prefix="Y" value={y} onChange={(next) => onChange({ y: next })} />
+        <NumField variableField="x" prefix="X" value={x} onChange={(next) => onChange({ x: next })} />
+        <NumField variableField="y" prefix="Y" value={y} onChange={(next) => onChange({ y: next })} />
         {constraints && (
           <button
             type="button"
@@ -842,7 +857,7 @@ function RotationField({ value, onChange }: { value: number; onChange: (value: n
   const [draft, setDraft] = useState<string | null>(null)
   const shown = Number.isFinite(value) ? String(Math.round(value * 100) / 100) : '0'
   return (
-    <label className="prop-num prop-num-rotation">
+    <label className="prop-num prop-num-rotation"><VariableField field="rotation"/>
       <span>
         <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
           <path d="M2.5 1.5v8h8" stroke="currentColor" strokeWidth="1" strokeLinecap="square" />
@@ -1088,8 +1103,18 @@ function ConstraintsWidget({
   )
 }
 
+function FrameSizingMenu({label,mode,onChange,modes=['fixed','hug','fill']}:{label:string;mode:LayoutSizing;onChange:(mode:LayoutSizing)=>void;modes?:LayoutSizing[]}) {
+  const [open,setOpen]=useState(false)
+  const [position,setPosition]=useState({left:0,top:0})
+  const trigger=useRef<HTMLButtonElement>(null)
+  const popup=useRef<HTMLDivElement>(null)
+  useEffect(()=>{if(!open)return;const close=(event:PointerEvent)=>{if(!trigger.current?.contains(event.target as Node)&&!popup.current?.contains(event.target as Node))setOpen(false)};const key=(event:KeyboardEvent)=>{if(event.key==='Escape')setOpen(false)};window.addEventListener('pointerdown',close,true);window.addEventListener('keydown',key);return()=>{window.removeEventListener('pointerdown',close,true);window.removeEventListener('keydown',key)}},[open])
+  useEffect(()=>{if(!open)return;const close=()=>setOpen(false);window.addEventListener('resize',close);window.addEventListener('scroll',close,true);return()=>{window.removeEventListener('resize',close);window.removeEventListener('scroll',close,true)}},[open])
+  return <><button ref={trigger} type="button" className="frame-sizing-trigger" aria-label={label} aria-haspopup="listbox" aria-expanded={open} onClick={event=>{event.preventDefault();event.stopPropagation();const rect=event.currentTarget.getBoundingClientRect();const height=modes.length*29+10;setPosition({left:Math.max(8,Math.min(innerWidth-136,rect.right-128)),top:Math.max(8,rect.bottom+4+height>innerHeight-8?rect.top-height-4:rect.bottom+4)});setOpen(value=>!value)}}>{sizingLabel(mode)}<svg width="8" height="8" viewBox="0 0 16 16" fill="none"><path d="m4 6 4 4 4-4" stroke="currentColor" strokeWidth="1.5"/></svg></button>{open&&createPortal(<div ref={popup} className="prop-size-mode-menu frame-sizing-popup" data-chrome-overlay="" role="listbox" aria-label={label} style={position}>{modes.map(value=><button type="button" key={value} role="option" aria-selected={mode===value} className={mode===value?'is-on':undefined} onClick={()=>{onChange(value);setOpen(false);trigger.current?.focus()}}>{sizingLabel(value)}{mode===value&&<span aria-hidden="true">✓</span>}</button>)}</div>,document.body)}</>
+}
+
 function sizingLabel(mode: LayoutSizing): string {
-  if (mode === 'hug') return 'Fit'
+  if (mode === 'hug') return 'Hug'
   if (mode === 'fill') return 'Fill'
   if (mode === 'relative') return 'Relative'
   return 'Fixed'
@@ -1145,26 +1170,16 @@ function SizeModeField({
               if (Number.isFinite(next)) onValue(next)
             }}
           />
-          {mode === 'relative' && <em>%</em>}
-          <button
-            type="button"
-            className="prop-size-mode-caret"
-            aria-label={`${axis} sizing`}
-            onClick={() => setOpen((v) => !v)}
-          >
-            <svg width="8" height="8" viewBox="0 0 16 16" fill="none" aria-hidden>
-              <path d="M4 6.5 8 10.5 12 6.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
+          {mode === 'relative' && <em>%</em>}<VariableField field={axis==='W'?'width':'height'}/>
+          <FrameSizingMenu label={`${axis} sizing`} mode={mode} modes={modes} onChange={onMode}/>
         </label>
       ) : (
-        <button type="button" className="prop-size-mode-trigger" onClick={() => setOpen((v) => !v)}>
+        <div className="prop-num prop-size-mode-num">
           <span>{axis}</span>
-          <em>{sizingLabel(mode)}</em>
-          <svg width="8" height="8" viewBox="0 0 16 16" fill="none" aria-hidden>
-            <path d="M4 6.5 8 10.5 12 6.5" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-        </button>
+          <span className="prop-measured-size">{Math.round(value*100)/100}</span>
+          <FrameSizingMenu label={`${axis} sizing`} mode={mode} modes={modes} onChange={onMode}/>
+          <VariableField field={axis==='W'?'width':'height'}/>
+        </div>
       )}
       {open && (
         <div className="prop-size-mode-menu" role="listbox" aria-label={`${axis} sizing`}>
@@ -2083,7 +2098,7 @@ function AutoLayoutBlock({
     <div className="prop-pos-label">Dimensions</div>
     <div className="prop-slider-row">
       <LinkedDims linked={aspectLocked} className="al-dims">
-        <label className="al-size-field" title="Width">
+        <label className="al-size-field" title="Width"><VariableField field="width"/>
           <span>W</span>
           <input
             value={Math.round(width)}
@@ -2102,18 +2117,10 @@ function AutoLayoutBlock({
             }}
           />
           {active && (
-            <select
-              aria-label="Horizontal sizing"
-              value={sizingH === 'hug' ? 'hug' : sizingH === 'fill' ? 'fill' : 'fixed'}
-              onChange={(event) => setFrameSizing('h', event.target.value as LayoutSizing)}
-            >
-              <option value="fixed">Fixed</option>
-              <option value="hug">Hug</option>
-              <option value="fill">Fill</option>
-            </select>
+            <FrameSizingMenu label="Horizontal sizing" mode={sizingH} onChange={mode=>setFrameSizing('h',mode)} />
           )}
         </label>
-        <label className="al-size-field" title="Height">
+        <label className="al-size-field" title="Height"><VariableField field="height"/>
           <span>H</span>
           <input
             value={Math.round(height)}
@@ -2132,15 +2139,7 @@ function AutoLayoutBlock({
             }}
           />
           {active && (
-            <select
-              aria-label="Vertical sizing"
-              value={sizingV === 'hug' ? 'hug' : sizingV === 'fill' ? 'fill' : 'fixed'}
-              onChange={(event) => setFrameSizing('v', event.target.value as LayoutSizing)}
-            >
-              <option value="fixed">Fixed</option>
-              <option value="hug">Hug</option>
-              <option value="fill">Fill</option>
-            </select>
+            <FrameSizingMenu label="Vertical sizing" mode={sizingV} onChange={mode=>setFrameSizing('v',mode)} />
           )}
         </label>
       </LinkedDims>
@@ -2189,7 +2188,7 @@ function AutoLayoutBlock({
                 onOpenSettings={onOpenGridSettings}
               />
               <div className="al-gap-stack">
-                <label className="al-gap-field" title="Column gap" {...spacingHintProps({ kind: 'gap' })}>
+                <label className="al-gap-field" title="Column gap" {...spacingHintProps({ kind: 'gap' })}><VariableField field="layout.gap"/>
                   <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
                     <path d="M2 2v8M10 2v8M4.5 6h3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
                   </svg>
@@ -2202,7 +2201,7 @@ function AutoLayoutBlock({
                     }}
                   />
                 </label>
-                <label className="al-gap-field" title="Row gap" {...spacingHintProps({ kind: 'gap' })}>
+                <label className="al-gap-field" title="Row gap" {...spacingHintProps({ kind: 'gap' })}><VariableField field="layout.gap"/>
                   <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
                     <path d="M2 2h8M2 10h8M6 4.5v3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
                   </svg>
@@ -2236,7 +2235,7 @@ function AutoLayoutBlock({
             {alignmentCell('end', 'end')}
           </div>
           <div className="al-gap-stack">
-            <label className="al-gap-field" title="Gap between items" {...spacingHintProps({ kind: 'gap' })}>
+            <label className="al-gap-field" title="Gap between items" {...spacingHintProps({ kind: 'gap' })}><VariableField field="layout.gap"/>
               <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
                 <path d="M2 3h8M2 9h8M4 3v6M8 3v6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
               </svg>
@@ -2257,7 +2256,7 @@ function AutoLayoutBlock({
               />
             </label>
             {wrap && (
-              <label className="al-gap-field" title="Counter-axis gap" {...spacingHintProps({ kind: 'gap' })}>
+              <label className="al-gap-field" title="Counter-axis gap" {...spacingHintProps({ kind: 'gap' })}><VariableField field="layout.gap"/>
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
                   <path d="M3 2v8M9 2v8M3 4h6M3 8h6" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
                 </svg>
@@ -2282,21 +2281,21 @@ function AutoLayoutBlock({
           {showIndependent ? (
             <div className="al-padding al-padding-4">
               <div className="al-pad-hint" {...spacingHintProps({ kind: 'pad', sides: ['t'] })}>
-                <NumField prefix="T" value={pad.t} onChange={(t) => enable({ padding: { ...pad, t } })} />
+                <NumField variableField="layout.padding.t" prefix="T" value={pad.t} onChange={(t) => enable({ padding: { ...pad, t } })} />
               </div>
               <div className="al-pad-hint" {...spacingHintProps({ kind: 'pad', sides: ['r'] })}>
-                <NumField prefix="R" value={pad.r} onChange={(r) => enable({ padding: { ...pad, r } })} />
+                <NumField variableField="layout.padding.r" prefix="R" value={pad.r} onChange={(r) => enable({ padding: { ...pad, r } })} />
               </div>
               <div className="al-pad-hint" {...spacingHintProps({ kind: 'pad', sides: ['b'] })}>
-                <NumField prefix="B" value={pad.b} onChange={(b) => enable({ padding: { ...pad, b } })} />
+                <NumField variableField="layout.padding.b" prefix="B" value={pad.b} onChange={(b) => enable({ padding: { ...pad, b } })} />
               </div>
               <div className="al-pad-hint" {...spacingHintProps({ kind: 'pad', sides: ['l'] })}>
-                <NumField prefix="L" value={pad.l} onChange={(l) => enable({ padding: { ...pad, l } })} />
+                <NumField variableField="layout.padding.l" prefix="L" value={pad.l} onChange={(l) => enable({ padding: { ...pad, l } })} />
               </div>
             </div>
           ) : (
             <div className="al-padding">
-              <label className="al-pad-field" title="Horizontal padding" {...spacingHintProps({ kind: 'pad', sides: ['l', 'r'] })}>
+              <label className="al-pad-field" title="Horizontal padding" {...spacingHintProps({ kind: 'pad', sides: ['l', 'r'] })}><VariableField field="layout.paddingX"/>
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
                   <rect x="1.5" y="3" width="9" height="6" rx="1" stroke="currentColor" strokeWidth="1.2" />
                   <path d="M4 3v6M8 3v6" stroke="currentColor" strokeWidth="1.2" />
@@ -2309,7 +2308,7 @@ function AutoLayoutBlock({
                   }}
                 />
               </label>
-              <label className="al-pad-field" title="Vertical padding" {...spacingHintProps({ kind: 'pad', sides: ['t', 'b'] })}>
+              <label className="al-pad-field" title="Vertical padding" {...spacingHintProps({ kind: 'pad', sides: ['t', 'b'] })}><VariableField field="layout.paddingY"/>
                 <svg width="12" height="12" viewBox="0 0 12 12" fill="none" aria-hidden>
                   <rect x="3" y="1.5" width="6" height="9" rx="1" stroke="currentColor" strokeWidth="1.2" />
                   <path d="M3 4h6M3 8h6" stroke="currentColor" strokeWidth="1.2" />
@@ -2501,6 +2500,7 @@ function AppearanceBlock({
       <div className="prop-pos-label">Opacity</div>
       <div className="prop-slider-row">
         <SliderField
+          variableField="opacity"
           icon={<OpacityIcon />}
           value={Math.round(opacity)}
           unit="%"
@@ -2531,6 +2531,7 @@ function AppearanceBlock({
               </div>
             ) : (
               <SliderField
+                variableField="radius"
                 icon={<CornersIcon muted />}
                 value={radii.tl}
                 max={Math.max(1, radiusMax ?? 100)}
@@ -2681,6 +2682,9 @@ function FillBlock({
   colorSource?: DesignNode[]
   onChange: (paints: Paint[]) => void
 }) {
+  const {node:variableNode,patch:patchVariableNode}=useVariableInspector()
+  const fillVariable=readVariables(currentVariableFile()).variables.find(v=>v.id===variableNode?.variableBindings?.fill)
+  const detachFill=()=>{if(variableNode){const variableBindings={...variableNode.variableBindings};delete variableBindings.fill;patchVariableNode({variableBindings})}}
   const [openIndex, setOpenIndex] = useState<number | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const rowRefs = useRef<Array<HTMLDivElement | null>>([])
@@ -2751,6 +2755,7 @@ function FillBlock({
   }
 
   const removeAt = (index: number) => {
+    if(index===0&&fillVariable)detachFill()
     onChange(list.filter((_, i) => i !== index))
     setOpenIndex(null)
   }
@@ -2769,7 +2774,7 @@ function FillBlock({
           setOpenIndex(null)
         })}
       >
-        <span>Fill</span>
+        <span>Fill</span>{!fillVariable&&<VariableField field="fill" type="color"/>}
         <div className="prop-section-actions">
           <button type="button" className="prop-head-ico is-strong" title="Fill styles" disabled>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
@@ -2823,27 +2828,26 @@ function FillBlock({
               >
                 <button
                   type="button"
-                  className={`prop-fill-main${open ? ' is-open' : ''}`}
-                  title="Edit fill"
+                  className={`prop-fill-main${open ? ' is-open' : ''}${index===0&&fillVariable?' prop-bound-color':''}`} title={index===0&&fillVariable?'Change color variable':'Edit fill'}
                   onClick={() => setOpenIndex(open ? null : index)}
                 >
                   <span className="prop-fill-chip">
-                    <span style={{ background: paintPreviewCss(paint) }} />
+                    <span style={{ background: paint.type==='solid'?`linear-gradient(135deg, ${paint.color} 50%, transparent 50%), linear-gradient(${withAlpha(paint.color,paint.opacity)},${withAlpha(paint.color,paint.opacity)})`:paintPreviewCss(paint) }} />
                   </span>
                   <span className="prop-fill-text">
-                    <span className="prop-fill-name">{paintLabel(paint)}</span>
-                    <span className="prop-fill-meta">
-                      {Math.round(paint.opacity * 100)}% · {paintKindLabel(paint)}
-                    </span>
+                    <span className="prop-fill-name">{index===0&&fillVariable?colorVariableLabel(fillVariable,variableNode):paintLabel(paint)}</span>
+                    {!(index===0&&fillVariable)&&<span className="prop-fill-meta"><span>{Math.round(paint.opacity * 100)}%</span><span className="prop-paint-kind"> · {paintKindLabel(paint)}</span></span>}
                   </span>
                 </button>
+                {index===0&&fillVariable&&<button type="button" className="prop-trail-ico bound-color-detach" title="Detach variable" aria-label="Detach fill variable" onClick={detachFill}><Unlink2 size={14} strokeWidth={1.6}/></button>}
+                <button type="button" className="prop-trail-ico" title={visible?'Hide fill':'Show fill'} aria-label={visible?'Hide fill':'Show fill'} onClick={()=>patchAt(index,{...paint,visible:!visible})}><EyeIcon off={!visible}/></button>
                 <button type="button" className="prop-trail-ico" title="Remove fill" onClick={() => removeAt(index)}>
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
                     <path d="M3 8h10" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
                   </svg>
                 </button>
                 {open && (
-                  <FillPicker
+                  <FillPicker initialTab={index===0&&fillVariable?'libraries':'custom'}
                     paint={paint}
                     colorSets={colorSets}
                     anchor={rowRefs.current[index]?.getBoundingClientRect() || null}
@@ -2984,6 +2988,9 @@ function StrokeBlock({
   onProfileFlip?: () => void
   onDash?: (next: { dash: number; gap?: number }) => void
 }) {
+  const {node:strokeVariableNode,patch:patchStrokeVariableNode}=useVariableInspector()
+  const strokeVariable=readVariables(currentVariableFile()).variables.find(v=>v.id===strokeVariableNode?.variableBindings?.stroke)
+  const detachStroke=()=>{if(strokeVariableNode){const variableBindings={...strokeVariableNode.variableBindings};delete variableBindings.stroke;patchStrokeVariableNode({variableBindings})}}
   const [collapsed, setCollapsed] = useState(false)
   const [pickerOpen, setPickerOpen] = useState(false)
   const [profileAnchor, setProfileAnchor] = useState<HTMLElement | null>(null)
@@ -3006,7 +3013,7 @@ function StrokeBlock({
           setPickerOpen(false)
         })}
       >
-        <span>Stroke</span>
+        <span>Stroke</span>{!strokeVariable&&<VariableField field="stroke" type="color"/>}
         <div className="prop-section-actions">
           <button type="button" className="prop-head-ico is-strong" title="Stroke styles" disabled>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
@@ -3057,25 +3064,25 @@ function StrokeBlock({
             <div className="prop-fill-item" ref={rowRef}>
               <button
                 type="button"
-                className={`prop-fill-main${pickerOpen ? ' is-open' : ''}`}
+                className={`prop-fill-main${pickerOpen ? ' is-open' : ''}${strokeVariable?' prop-bound-color':''}`}
                 title="Edit stroke color"
                 onClick={() => setPickerOpen((value) => !value)}
               >
                 <span className="prop-fill-chip">
-                  <span style={{ background: withAlpha(hex, opacity / 100) }} />
+                  <span style={{ background: `linear-gradient(135deg, ${hex} 50%, transparent 50%), linear-gradient(${withAlpha(hex,opacity/100)},${withAlpha(hex,opacity/100)})` }} />
                 </span>
                 <span className="prop-fill-text">
-                  <span className="prop-fill-name">{hex.replace('#', '').toUpperCase()}</span>
-                  <span className="prop-fill-meta">{Math.round(opacity)}% · Solid</span>
+                  <span className="prop-fill-name">{strokeVariable?colorVariableLabel(strokeVariable,strokeVariableNode):hex.replace('#','').toUpperCase()}</span>
+                  {!strokeVariable&&<span className="prop-fill-meta"><span>{Math.round(opacity)}%</span><span className="prop-paint-kind"> · Solid</span></span>}
                 </span>
               </button>
-              <button type="button" className="prop-trail-ico" title="Remove stroke" onClick={onToggle}>
+              <>{strokeVariable&&<button type="button" className="prop-trail-ico bound-color-detach" title="Detach variable" aria-label="Detach stroke variable" onClick={detachStroke}><Unlink2 size={14} strokeWidth={1.6}/></button>}</><button type="button" className="prop-trail-ico" title="Remove stroke" onClick={()=>{if(strokeVariable)detachStroke();onToggle()}}>
                 <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
                   <path d="M3 8h10" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
                 </svg>
               </button>
               {pickerOpen && (
-                <FillPicker
+                <FillPicker bindingField="stroke" initialTab={strokeVariable?'libraries':'custom'}
                   paint={defaultSolid(hex, opacity / 100)}
                   solidOnly
                   anchor={rowRef.current?.getBoundingClientRect() || null}
@@ -3127,6 +3134,7 @@ function StrokeBlock({
           <div className="prop-slider-row">
             <SliderField
               icon={<StrokeWeightIcon />}
+              variableField="strokeWidth"
               value={width}
               max={Math.max(maxWidth, Math.ceil(width))}
               onChange={(next) => onWidth(Math.max(0.1, next))}
@@ -3302,7 +3310,7 @@ function usePopoverDismiss(
   useEffect(() => {
     const onDown = (event: MouseEvent) => {
       const target = event.target as Node
-      if (ref.current?.contains(target) || anchor.contains(target)) return
+      if (ref.current?.contains(target) || anchor.contains(target) || (target as Element)?.closest?.('.color-sampler-overlay,.variable-library,.variable-picker-dismiss')) return
       onClose()
     }
     const onKey = (event: KeyboardEvent) => {
@@ -3513,11 +3521,11 @@ function StrokeSettingsPopover({
         <>
           <label className="prop-export-settings-row">
             <span>Dash</span>
-            {numberInput(dash, (next) => onDash({ dash: Math.max(0.5, next), gap }))}
+            <VariableField field="strokeDash"/>{numberInput(dash, (next) => onDash({ dash: Math.max(0.5, next), gap }))}
           </label>
           <label className="prop-export-settings-row">
             <span>Gap</span>
-            {numberInput(gap ?? dash, (next) => onDash({ dash, gap: next }))}
+            <VariableField field="strokeGap"/>{numberInput(gap ?? dash, (next) => onDash({ dash, gap: next }))}
           </label>
         </>
       )}
@@ -3603,6 +3611,142 @@ function StrokeCapIcon({ cap }: { cap: StrokeCap }) {
   )
 }
 
+/** Local styles for the open file, kept fresh when the Styles panel saves. */
+function useFileStyles(): FileStyle[] {
+  const [styles, setStyles] = useState<FileStyle[]>(() => readFileStyles())
+  useEffect(() => {
+    const sync = () => setStyles(readFileStyles())
+    window.addEventListener(FILE_STYLES_EVENT, sync)
+    window.addEventListener('scobe:variables-updated', sync)
+    return () => {
+      window.removeEventListener(FILE_STYLES_EVENT, sync)
+      window.removeEventListener('scobe:variables-updated', sync)
+    }
+  }, [])
+  return styles
+}
+
+function DetachStyleIcon() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M6.2 9.8 9.8 6.2" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
+      <path
+        d="M7 4.6 8.2 3.4a2.6 2.6 0 0 1 3.7 3.7L10.7 8.3M9 11.4l-1.2 1.2a2.6 2.6 0 0 1-3.7-3.7L5.3 7.7"
+        stroke="currentColor"
+        strokeWidth="1.1"
+        strokeLinecap="round"
+      />
+      <path d="M2.5 2.5l2 2M11.5 11.5l2 2" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+function StyleShaderGlyph() {
+  return (
+    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+      <path d="M8 2.5 9.2 6.8 13.5 8 9.2 9.2 8 13.5 6.8 9.2 2.5 8l4.3-1.2Z" stroke="currentColor" strokeWidth="1.1" strokeLinejoin="round" />
+    </svg>
+  )
+}
+
+/** Figma's "Apply styles" list: local styles of one family, searchable, beside the inspector. */
+function StylePickerPopover({
+  anchor,
+  title,
+  styles,
+  currentId,
+  onPick,
+  onClose
+}: {
+  anchor: DOMRect
+  title: string
+  styles: FileStyle[]
+  currentId?: string
+  onPick: (style: FileStyle) => void
+  onClose: () => void
+}) {
+  const root = useRef<HTMLDivElement>(null)
+  const [query, setQuery] = useState('')
+  const closeRef = useRef(onClose)
+  closeRef.current = onClose
+  useEffect(() => {
+    const onDown = (event: MouseEvent) => {
+      if (!root.current?.contains(event.target as Node)) closeRef.current()
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeRef.current()
+    }
+    window.addEventListener('mousedown', onDown, true)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('mousedown', onDown, true)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [])
+  const q = query.trim().toLowerCase()
+  const visible = styles.filter((style) => !q || style.name.toLowerCase().includes(q))
+  const groups: Array<[string, FileStyle[]]> = [
+    ['Effect styles', visible.filter((style) => style.kind === 'effect')],
+    ['Shader styles', visible.filter((style) => style.kind === 'shader')],
+    ['Text styles', visible.filter((style) => style.kind === 'text')]
+  ]
+  const panelLeft = (document.querySelector('.rightbar') as HTMLElement | null)?.getBoundingClientRect().left ?? anchor.left
+  const width = 240
+  return createPortal(
+    <div
+      ref={root}
+      className="style-picker-pop"
+      data-chrome-overlay=""
+      style={{ left: Math.max(8, panelLeft - width - 8), top: Math.max(8, Math.min(window.innerHeight - 360, anchor.top - 12)), width }}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
+      <header>
+        <strong>{title}</strong>
+        <button type="button" aria-label="Close" onClick={onClose}>
+          <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden>
+            <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+          </svg>
+        </button>
+      </header>
+      <label className="style-picker-search">
+        <input autoFocus placeholder="Search" value={query} onChange={(event) => setQuery(event.target.value)} />
+      </label>
+      <div className="style-picker-body">
+        {styles.length === 0 ? (
+          <p className="style-picker-empty">No styles yet. Create one with + next to Styles when nothing is selected.</p>
+        ) : (
+          groups.map(([label, items]) =>
+            items.length ? (
+              <div key={label} className="style-picker-group">
+                <span className="style-picker-group-label">{label}</span>
+                {items.map((style) => (
+                  <button
+                    key={style.id}
+                    type="button"
+                    className={`style-picker-item${style.id === currentId ? ' is-on' : ''}`}
+                    onClick={() => onPick(style)}
+                  >
+                    <span className="style-picker-glyph">
+                      {style.kind === 'text' ? 'Ag' : style.kind === 'shader' ? <StyleShaderGlyph /> : <EffectTypeIcon type={style.effects?.[0]?.type || 'DROP_SHADOW'} />}
+                    </span>
+                    <span className="style-picker-name">{style.name}</span>
+                    {style.kind === 'text' && (
+                      <span className="style-picker-meta">
+                        {style.values.fontSize}/{style.values.lineHeight}
+                      </span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            ) : null
+          )
+        )}
+      </div>
+    </div>,
+    document.body
+  )
+}
+
 function EffectsBlock({
   node,
   onPatch
@@ -3614,11 +3758,16 @@ function EffectsBlock({
   const [openId, setOpenId] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [popHover, setPopHover] = useState(false)
+  const [stylePicker, setStylePicker] = useState<DOMRect | null>(null)
+  const fileStyles = useFileStyles()
+  const effectStyles = fileStyles.filter(isEffectStyle)
+  const linkedStyle = node.effectStyleId ? effectStyles.find((style) => style.id === node.effectStyleId) || null : null
   const rowRefs = useRef<Record<string, HTMLDivElement | null>>({})
-  const openEffect = collapsed ? null : effects.find((fx) => fx.id === openId) || null
+  const openEffect = collapsed || linkedStyle ? null : effects.find((fx) => fx.id === openId) || null
 
+  /** Hand edits break the link to an effect style, like editing a styled layer in Figma. */
   const commit = (next: DesignEffect[]) => {
-    onPatch(syncLegacyEffectFields(next) as Partial<DesignNode>)
+    onPatch({ ...(syncLegacyEffectFields(next) as Partial<DesignNode>), effectStyleId: undefined })
   }
 
   const addEffect = () => {
@@ -3663,8 +3812,18 @@ function EffectsBlock({
       >
         <span className={effects.length ? undefined : 'is-empty'}>Effects</span>
         <div className="prop-section-actions">
-          {effects.length > 0 && (
-            <button type="button" className="prop-head-ico is-strong" title="Effect styles" disabled>
+          {(effects.length > 0 || effectStyles.length > 0) && (
+            <button
+              type="button"
+              className={`prop-head-ico is-strong${stylePicker ? ' is-on' : ''}`}
+              title="Apply styles"
+              aria-label="Apply effect style"
+              aria-expanded={Boolean(stylePicker)}
+              onClick={(event) => {
+                event.stopPropagation()
+                setStylePicker(stylePicker ? null : event.currentTarget.getBoundingClientRect())
+              }}
+            >
               <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
                 <circle cx="4.75" cy="4.75" r="2.25" stroke="currentColor" strokeWidth="1.1" />
                 <circle cx="11.25" cy="4.75" r="2.25" stroke="currentColor" strokeWidth="1.1" />
@@ -3701,7 +3860,58 @@ function EffectsBlock({
           </button>
         </div>
       </div>
-      {effects.length > 0 && !collapsed && (
+      {linkedStyle && !collapsed && (
+        <div className="prop-effects">
+          <div className="prop-effect-item prop-style-link">
+            <button
+              type="button"
+              className="prop-effect-main"
+              title="Change effect style"
+              onClick={(event) => setStylePicker(event.currentTarget.getBoundingClientRect())}
+            >
+              <span className="prop-effect-tile">{linkedStyle.kind === 'shader' ? <StyleShaderGlyph /> : <EffectTypeIcon type={effects[0]?.type || 'DROP_SHADOW'} />}</span>
+              <span className="prop-effect-text">
+                <span className="prop-effect-name">{linkedStyle.name}</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              className="prop-trail-ico"
+              title="Detach style"
+              aria-label="Detach style"
+              onClick={() => onPatch({ effectStyleId: undefined })}
+            >
+              <DetachStyleIcon />
+            </button>
+            <button
+              type="button"
+              className="prop-trail-ico"
+              title="Remove effects"
+              onClick={() => onPatch({ ...(syncLegacyEffectFields([]) as Partial<DesignNode>), effectStyleId: undefined })}
+            >
+              <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
+                <path d="M3 8h10" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+        </div>
+      )}
+      {stylePicker && (
+        <StylePickerPopover
+          anchor={stylePicker}
+          title="Effect styles"
+          styles={effectStyles}
+          currentId={node.effectStyleId}
+          onClose={() => setStylePicker(null)}
+          onPick={(style) => {
+            onPatch(effectStylePatch(style))
+            setOpenId(null)
+            setCollapsed(false)
+            setStylePicker(null)
+          }}
+        />
+      )}
+      {effects.length > 0 && !collapsed && !linkedStyle && (
         <div className="prop-effects">
           {effects.map((fx) => {
             const visible = fx.visible !== false
@@ -3768,7 +3978,7 @@ const FX_BLEND_GROUPS = BLEND_MODE_GROUPS.map((group) => group.modes.filter((mod
   (modes) => modes.length > 0
 )
 
-function EffectPopover({
+export function EffectPopover({
   effect,
   anchor,
   onHover,
@@ -3787,6 +3997,8 @@ function EffectPopover({
   const [menu, setMenu] = useState<'type' | 'blend' | null>(null)
   const [hoverItem, setHoverItem] = useState<string | null>(null)
   const [menuMax, setMenuMax] = useState(480)
+  /** Picking "Shader" as the effect type opens the Shader effects library, like Figma. */
+  const [openShaderLibrary, setOpenShaderLibrary] = useState(false)
   const [pos, setPos] = useState<{ top: number; left: number } | null>(null)
   const closeRef = useRef(onClose)
   closeRef.current = onClose
@@ -3918,6 +4130,7 @@ function EffectPopover({
                   className={hoverItem === option.type ? 'is-hot' : undefined}
                   onMouseEnter={() => setHoverItem(option.type)}
                   onClick={() => {
+                    setOpenShaderLibrary(option.type === 'SHADER' && effect.type !== 'SHADER')
                     onChangeType(option.type)
                     setMenu(null)
                   }}
@@ -3967,10 +4180,11 @@ function EffectPopover({
         {isShadow && (
           <>
             <div className="fx-label">Position</div>
-            <FxSlider prefix="X" value={effect.offsetX ?? 0} min={-100} max={100} centered onChange={(offsetX) => onChange({ offsetX })} />
-            <FxSlider prefix="Y" value={effect.offsetY ?? 4} min={-100} max={100} centered onChange={(offsetY) => onChange({ offsetY })} />
+            <FxSlider variableField="shadow.offsetX" prefix="X" value={effect.offsetX ?? 0} min={-100} max={100} centered onChange={(offsetX) => onChange({ offsetX })} />
+            <FxSlider variableField="shadow.offsetY" prefix="Y" value={effect.offsetY ?? 4} min={-100} max={100} centered onChange={(offsetY) => onChange({ offsetY })} />
             <div className="fx-label">Blur</div>
             <FxSlider
+              variableField="shadow.radius"
               prefix={<FxBlurIcon />}
               value={effect.radius ?? 4}
               min={0}
@@ -3980,6 +4194,7 @@ function EffectPopover({
             />
             <div className="fx-label">Spread</div>
             <FxSlider
+              variableField="shadow.spread"
               prefix={<FxSpreadIcon />}
               value={effect.spread ?? 0}
               min={-100}
@@ -4206,7 +4421,13 @@ function EffectPopover({
               onChange={(value) => onChange({ shader: { ...shader, opacity: value / 100 } })}
             />
             <div className="fx-shader">
-              <ShaderEditor paint={shader} pickerBeside onChange={(next) => onChange({ shader: next })} />
+              <ShaderEditor
+                paint={shader}
+                pickerBeside
+                libraryTitle="Shader effects"
+                autoOpenLibrary={openShaderLibrary}
+                onChange={(next) => onChange({ shader: next })}
+              />
             </div>
           </>
         )}
@@ -4289,6 +4510,7 @@ function FxNumBox({
 function FxSlider({
   prefix,
   label,
+  variableField,
   value,
   min,
   max,
@@ -4300,6 +4522,7 @@ function FxSlider({
   onChange
 }: {
   prefix?: ReactNode
+  variableField?: string
   label?: string
   value: number
   min: number
@@ -4372,7 +4595,7 @@ function FxSlider({
         </span>
         <div className="fx-field fx-field-rev">
           {slider}
-          <FxNumBox value={value} suffix={suffix} step={step} limit={range} className="fx-field-input" onChange={onChange} />
+          <FxNumBox value={value} suffix={suffix} step={step} limit={range} className="fx-field-input" onChange={onChange} />{variableField&&<VariableField field={variableField}/>}
         </div>
       </div>
     )
@@ -4384,7 +4607,7 @@ function FxSlider({
         <span className="fx-field-prefix" onPointerDown={scrub}>
           {prefix}
         </span>
-        <FxNumBox value={value} suffix={suffix} step={step} limit={range} className="fx-field-input" onChange={onChange} />
+        <FxNumBox value={value} suffix={suffix} step={step} limit={range} className="fx-field-input" onChange={onChange} />{variableField&&<VariableField field={variableField}/>}
       </div>
       {slider}
     </div>
@@ -5243,7 +5466,7 @@ function LgColorField({
         onClick={() => onPicker(!pickerOpen)}
       >
         <span style={{ background: hex }} />
-        <span style={{ background: withAlpha(hex, opacity / 100) }} />
+        <span style={{ background: `linear-gradient(135deg, ${hex} 50%, transparent 50%), linear-gradient(${withAlpha(hex,opacity/100)},${withAlpha(hex,opacity/100)})` }} />
       </button>
       <input
         className="lg-hex"
@@ -5442,7 +5665,7 @@ function ExportSettingsPopover({
   useEffect(() => {
     const onDown = (event: MouseEvent) => {
       const target = event.target as Node
-      if (ref.current?.contains(target) || anchor.contains(target)) return
+      if (ref.current?.contains(target) || anchor.contains(target) || (target as Element)?.closest?.('.color-sampler-overlay,.variable-library,.variable-picker-dismiss')) return
       onClose()
     }
     const onKey = (event: KeyboardEvent) => {
@@ -5767,15 +5990,23 @@ function ExportBlock({
   )
 }
 
+const TEXT_STYLE_FIELDS = ['fontFamily', 'fontSize', 'fontWeight', 'fontStyle', 'lineHeight', 'letterSpacing', 'letterSpacingUnit']
+
 function TextBlock({
   node,
   onPath,
-  onPatch
+  onPatch: patchNode
 }: {
   node: DesignNode
   onPath?: boolean
   onPatch: (patch: Partial<DesignNode>) => void
 }) {
+  const textStyles = useFileStyles().filter((style) => style.kind === 'text')
+  const linkedTextStyle = node.textStyleId ? textStyles.find((style) => style.id === node.textStyleId) || null : null
+  const [textStylePicker, setTextStylePicker] = useState<DOMRect | null>(null)
+  /** Changing a typography field by hand detaches the text style, as in Figma. */
+  const onPatch = (patch: Partial<DesignNode>) =>
+    patchNode(node.textStyleId && Object.keys(patch).some((key) => TEXT_STYLE_FIELDS.includes(key)) ? { ...patch, textStyleId: undefined } : patch)
   const [typeOpen, setTypeOpen] = useState(false)
   const [typeAnchor, setTypeAnchor] = useState<{ top: number; left: number; right: number } | null>(null)
   const [sizeOpen, setSizeOpen] = useState(false)
@@ -5821,7 +6052,14 @@ function TextBlock({
     <section className="prop-section">
       <div className="prop-section-head prop-add-head">
         <span>Typography</span>
-        <button type="button" className="prop-head-ico" title="Text styles" disabled>
+        <button
+          type="button"
+          className={`prop-head-ico${textStylePicker ? ' is-on' : ''}`}
+          title="Apply text style"
+          aria-label="Apply text style"
+          aria-expanded={Boolean(textStylePicker)}
+          onClick={(event) => setTextStylePicker(textStylePicker ? null : event.currentTarget.getBoundingClientRect())}
+        >
           <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden>
             <rect x="2" y="2" width="4" height="4" rx="0.8" stroke="currentColor" strokeWidth="1.2" />
             <rect x="8" y="2" width="4" height="4" rx="0.8" stroke="currentColor" strokeWidth="1.2" />
@@ -5830,6 +6068,35 @@ function TextBlock({
           </svg>
         </button>
       </div>
+      {textStylePicker && (
+        <StylePickerPopover
+          anchor={textStylePicker}
+          title="Text styles"
+          styles={textStyles}
+          currentId={node.textStyleId}
+          onClose={() => setTextStylePicker(null)}
+          onPick={(style) => {
+            const patch = textStylePatch(style)
+            patchNode(patch)
+            void ensureGoogleFontLoaded(String(patch.fontFamily || 'Inter'), Number(patch.fontWeight) || 400, patch.fontStyle === 'italic')
+            setTextStylePicker(null)
+          }}
+        />
+      )}
+      {linkedTextStyle && (
+        <div className="prop-text-style-link">
+          <button type="button" className="prop-text-style-main" onClick={(event) => setTextStylePicker(event.currentTarget.getBoundingClientRect())}>
+            <span className="prop-text-style-ag">Ag</span>
+            <span className="prop-text-style-name">{linkedTextStyle.name}</span>
+            <span className="prop-text-style-meta">
+              {linkedTextStyle.values.fontSize}/{linkedTextStyle.values.lineHeight}
+            </span>
+          </button>
+          <button type="button" className="prop-trail-ico" title="Detach style" aria-label="Detach style" onClick={() => patchNode({ textStyleId: undefined })}>
+            <DetachStyleIcon />
+          </button>
+        </div>
+      )}
       <div className="prop-type-grid">
         <div className="prop-type-c12">
           <FontFamilyPicker
@@ -5855,7 +6122,7 @@ function TextBlock({
             }}
           />
         </div>
-        <div className="prop-type-c2 prop-type-size-combo" ref={sizeRoot}>
+        <div className="prop-type-c2 prop-type-size-combo" ref={sizeRoot}><VariableField field="fontSize"/>
           <input
             value={size}
             title="Font size"
@@ -5897,7 +6164,7 @@ function TextBlock({
         </div>
         <div className="prop-pos-label prop-type-c1">Line height</div>
         <div className="prop-pos-label prop-type-c2">Letter spacing</div>
-        <label className="prop-type-field prop-type-c1" title="Line height" onMouseEnter={() => window.dispatchEvent(new CustomEvent('scobe:line-height-hint',{detail:node.id}))} onMouseLeave={() => { if (!document.activeElement?.closest('[title="Line height"]')) window.dispatchEvent(new CustomEvent('scobe:line-height-hint',{detail:null})) }} onFocus={() => window.dispatchEvent(new CustomEvent('scobe:line-height-hint',{detail:node.id}))} onBlur={() => window.dispatchEvent(new CustomEvent('scobe:line-height-hint',{detail:null}))}>
+        <label className="prop-type-field prop-type-c1" title="Line height" onMouseEnter={() => window.dispatchEvent(new CustomEvent('scobe:line-height-hint',{detail:node.id}))} onMouseLeave={() => { if (!document.activeElement?.closest('[title="Line height"]')) window.dispatchEvent(new CustomEvent('scobe:line-height-hint',{detail:null})) }} onFocus={() => window.dispatchEvent(new CustomEvent('scobe:line-height-hint',{detail:node.id}))} onBlur={() => window.dispatchEvent(new CustomEvent('scobe:line-height-hint',{detail:null}))}><VariableField field="lineHeight"/>
           <span className="prop-type-metric-ico" aria-hidden>
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
               <path d="M2.5 12h9" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
@@ -5931,7 +6198,7 @@ function TextBlock({
               }}
             />
           </label>
-        <label className="prop-type-field prop-type-c2" title="Letter spacing">
+        <label className="prop-type-field prop-type-c2" title="Letter spacing"><VariableField field="letterSpacing"/>
           <span className="prop-type-metric-ico" aria-hidden>
             <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
               <path d="M2 2.5v9M12 2.5v9" stroke="currentColor" strokeWidth="1.1" strokeLinecap="round" />
@@ -6026,10 +6293,48 @@ function TextBlock({
 
 const FONT_SIZE_PRESETS = [10, 11, 12, 13, 14, 15, 16, 20, 24, 32, 36, 40, 48, 64, 96, 128]
 
+function InspectorFontMenu({ anchor, popup, className, label, children }: {
+  anchor: RefObject<HTMLDivElement | null>
+  popup: RefObject<HTMLDivElement | null>
+  className: string
+  label: string
+  children: ReactNode
+}) {
+  useLayoutEffect(() => {
+    const element = popup.current
+    const trigger = anchor.current
+    if (!element || !trigger) return
+    const position = () => {
+      const rect = trigger.getBoundingClientRect()
+      const edge = trigger.closest('.rightbar')?.getBoundingClientRect().left ?? rect.left
+      element.style.left = `${Math.max(8, edge - element.offsetWidth - 8)}px`
+      element.style.top = `${Math.max(8, Math.min(rect.top, window.innerHeight - element.offsetHeight - 8))}px`
+    }
+    const observer = new ResizeObserver(position)
+    observer.observe(element)
+    window.addEventListener('resize', position)
+    window.addEventListener('scroll', position, true)
+    position()
+    return () => {
+      observer.disconnect()
+      window.removeEventListener('resize', position)
+      window.removeEventListener('scroll', position, true)
+    }
+  }, [anchor, popup])
+
+  return createPortal(
+    <div ref={popup} className={`${className} is-beside-inspector`} role="listbox" aria-label={label} data-chrome-overlay="">
+      {children}
+    </div>,
+    document.body
+  )
+}
+
 function FontFamilyPicker({ value, onChange }: { value: string; onChange: (family: string) => void }) {
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const root = useRef<HTMLDivElement>(null)
+  const popup = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const results = useMemo(() => {
     const google = searchGoogleFonts(query, query.trim() ? 200 : allGoogleFonts().length)
@@ -6040,7 +6345,7 @@ function FontFamilyPicker({ value, onChange }: { value: string; onChange: (famil
   useEffect(() => {
     if (!open) return
     const onDown = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false)
+      if (!root.current?.contains(event.target as Node) && !popup.current?.contains(event.target as Node)) setOpen(false)
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false)
@@ -6065,7 +6370,7 @@ function FontFamilyPicker({ value, onChange }: { value: string; onChange: (famil
   }, [open])
 
   return (
-    <div className="prop-font-picker" ref={root}>
+    <div className="prop-font-picker" ref={root}><VariableField field="fontFamily" type="string"/>
       <button
         type="button"
         className={`prop-font-trigger${open ? ' is-open' : ''}`}
@@ -6082,7 +6387,7 @@ function FontFamilyPicker({ value, onChange }: { value: string; onChange: (famil
         </em>
       </button>
       {open && (
-        <div className="prop-font-menu" role="listbox" aria-label="Font family">
+        <InspectorFontMenu anchor={root} popup={popup} className="prop-font-menu" label="Font family">
           <div className="prop-font-search">
             <input
               ref={inputRef}
@@ -6141,7 +6446,7 @@ function FontFamilyPicker({ value, onChange }: { value: string; onChange: (famil
               {results.google.length === 0 && <div className="prop-font-empty">No fonts match</div>}
             </div>
           </div>
-        </div>
+        </InspectorFontMenu>
       )}
     </div>
   )
@@ -6158,6 +6463,7 @@ function FontStylePicker({
 }) {
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null)
+  const popup = useRef<HTMLDivElement>(null)
   const options = stylesForFamily(family)
   const current =
     options.find((item) => item.id === value) ||
@@ -6177,7 +6483,7 @@ function FontStylePicker({
       void ensureGoogleFontLoaded(family, option.weight, option.italic)
     }
     const onDown = (event: MouseEvent) => {
-      if (!root.current?.contains(event.target as Node)) setOpen(false)
+      if (!root.current?.contains(event.target as Node) && !popup.current?.contains(event.target as Node)) setOpen(false)
     }
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') setOpen(false)
@@ -6191,7 +6497,7 @@ function FontStylePicker({
   }, [open, family])
 
   return (
-    <div className="prop-font-picker" ref={root}>
+    <div className="prop-font-picker" ref={root}><VariableField field="fontStyle" type="string"/>
       <button
         type="button"
         className={`prop-font-trigger${open ? ' is-open' : ''}`}
@@ -6212,7 +6518,7 @@ function FontStylePicker({
         </em>
       </button>
       {open && (
-        <div className="prop-font-style-menu" role="listbox" aria-label="Font style">
+        <InspectorFontMenu anchor={root} popup={popup} className="prop-font-style-menu" label="Font style">
           {limited && (
             <div className="prop-font-empty">
               This font only includes {options.map((option) => option.label).join(', ')}
@@ -6283,7 +6589,7 @@ function FontStylePicker({
               Apply variable...
             </button>
           </div>
-        </div>
+        </InspectorFontMenu>
       )}
     </div>
   )
@@ -6292,11 +6598,14 @@ function FontStylePicker({
 function SelectionColorsBlock({
   node,
   nodes,
+  ids,
   onPatchNode,
   onPatchMany
 }: {
   node: DesignNode
   nodes: DesignNode[]
+  /** Multi-selection: colors come from every selected layer and its children. */
+  ids?: string[]
   onPatchNode: (id: string, patch: Partial<DesignNode>) => void
   onPatchMany?: (patches: Array<{ id: string; patch: Partial<DesignNode> }>) => void
 }) {
@@ -6320,8 +6629,10 @@ function SelectionColorsBlock({
       const direct = nodes.filter((item) => item.parentId === parentId)
       return direct.flatMap((child) => [child, ...kids(child.id)])
     }
-    return [node, ...kids(node.id)]
-  }, [node, nodes])
+    const roots = ids && ids.length > 1 ? nodes.filter((item) => ids.includes(item.id)) : [node]
+    const seen = new Set<string>()
+    return roots.flatMap((root) => [root, ...kids(root.id)]).filter((item) => !seen.has(item.id) && Boolean(seen.add(item.id)))
+  }, [node, nodes, ids])
 
   const colors = useMemo(() => {
     const list: ColorHit[] = []
@@ -6548,8 +6859,10 @@ function NumField({
   prefix,
   suffix,
   value,
-  onChange
+  onChange,
+  variableField
 }: {
+  variableField?: string
   prefix?: ReactNode
   suffix?: string
   value: number
@@ -6566,7 +6879,7 @@ function NumField({
           if (Number.isFinite(next)) onChange(next)
         }}
       />
-      {suffix && <em>{suffix}</em>}
+      {suffix && <em>{suffix}</em>}{variableField&&<VariableField field={variableField}/>}
     </label>
   )
 }

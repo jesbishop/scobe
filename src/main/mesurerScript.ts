@@ -15,11 +15,11 @@ export const MESURER_SCRIPT = `
   root.appendChild(xray);
 
   const hoverBox = document.createElement('div');
-  hoverBox.style.cssText = 'position:fixed;display:none;border:1.5px solid #0d99ff;background:rgba(13,153,255,0.12);box-sizing:border-box;pointer-events:none;';
+  hoverBox.style.cssText = 'position:fixed;display:none;border:1.5px solid #304D7A;background:rgba(48, 77, 122,0.12);box-sizing:border-box;pointer-events:none;';
   root.appendChild(hoverBox);
 
   const selectBox = document.createElement('div');
-  selectBox.style.cssText = 'position:fixed;display:none;border:1.5px solid #0d99ff;background:rgba(13,153,255,0.08);box-sizing:border-box;pointer-events:none;';
+  selectBox.style.cssText = 'position:fixed;display:none;border:1.5px solid #304D7A;background:rgba(48, 77, 122,0.08);box-sizing:border-box;pointer-events:none;';
   root.appendChild(selectBox);
 
   const label = document.createElement('div');
@@ -152,7 +152,7 @@ export const MESURER_SCRIPT = `
       const rect = el.getBoundingClientRect();
       if (rect.bottom < 0 || rect.right < 0 || rect.top > window.innerHeight || rect.left > window.innerWidth) continue;
       const box = document.createElement('div');
-      box.style.cssText = 'position:fixed;left:' + rect.x + 'px;top:' + rect.y + 'px;width:' + rect.width + 'px;height:' + rect.height + 'px;border:1px solid rgba(13,153,255,0.55);box-sizing:border-box;pointer-events:none;';
+      box.style.cssText = 'position:fixed;left:' + rect.x + 'px;top:' + rect.y + 'px;width:' + rect.width + 'px;height:' + rect.height + 'px;border:1px solid rgba(48, 77, 122,0.55);box-sizing:border-box;pointer-events:none;';
       xray.appendChild(box);
     }
   };

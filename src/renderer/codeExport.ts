@@ -1,3 +1,4 @@
+import { paintedVectorMarkup } from './iconVectors'
 import type { DesignNode } from '../shared/types'
 import { getNodePaints, gradientCss, type Paint } from '../shared/paint'
 import { getNodeEffects } from '../shared/effects'
@@ -358,6 +359,14 @@ function classAttr(decls: Decls): string {
   return ` className="${decls.flatMap(([prop, value]) => twClass(prop, value)).join(' ')}"`
 }
 
+/** One layer's CSS and Tailwind classes, positioned against its real parent (Dev Mode inspect). */
+export function layerCode(node: DesignNode, all: DesignNode[]): { decls: Array<[string, string]>; tailwind: string[] } {
+  const parent = node.parentId ? all.find((item) => item.id === node.parentId) || null : null
+  const hasKids = all.some((item) => item.parentId === node.id)
+  const decls = nodeDecls(node, parent, !parent, hasKids)
+  return { decls, tailwind: decls.flatMap(([prop, value]) => twClass(prop, value)) }
+}
+
 // ---------- Tree → JSX ----------
 
 function jsxText(text: string): string {
@@ -389,6 +398,7 @@ function renderNode(
     const text = jsxText(node.text || '')
     return text ? [`${pad}<div${attrs}>${text}</div>`] : [`${pad}<div${attrs} />`]
   }
+  if (node.type === 'path' && node.svgMarkup) return [`${pad}<div${attrs} dangerouslySetInnerHTML={{ __html: ${JSON.stringify(paintedVectorMarkup(node))} }} />`]
   if (node.type === 'path' || node.svgMarkup) {
     return [`${pad}{/* ${node.name || 'Vector'} */}`, `${pad}<div${attrs} />`]
   }

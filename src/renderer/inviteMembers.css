@@ -1,0 +1,96 @@
+/* Home sidebar "Add members to your team" card and the Invite members dialog. */
+.invite-card {
+  margin: 8px 8px 4px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  display: grid;
+  gap: 4px;
+}
+.invite-card header { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.invite-card strong { font-size: 12px; font-weight: 500; color: var(--text); }
+.invite-card header button {
+  display: grid; place-items: center; width: 20px; height: 20px; margin: -2px -4px -2px 0;
+  border: 0; border-radius: 4px; background: transparent; color: var(--muted); cursor: pointer;
+}
+.invite-card header button:hover { background: var(--hover); color: var(--text); }
+.invite-card p { margin: 0 0 8px; font-size: 12px; line-height: 1.45; color: var(--muted); }
+.invite-card-button {
+  display: flex; align-items: center; justify-content: center; gap: 6px; height: 30px;
+  border: 0; border-radius: 7px; background: var(--panel, #fff); color: var(--text);
+  font: inherit; font-size: 12px; font-weight: 500; cursor: pointer;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--text) 6%, transparent), 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent);
+}
+.invite-card-button:hover { background: var(--hover); }
+
+.invite-backdrop { position: fixed; inset: 0; z-index: 24000; display: grid; place-items: center; padding: 24px; background: rgb(0 0 0 / .28); }
+.invite-dialog {
+  --invite-bg: #f2f2f2; --invite-field: #fafafa; --invite-ink: #1f1f1f; --invite-quiet: #6b6b6b; --invite-line: #e3e3e3;
+  position: relative; width: min(400px, 100%); box-sizing: border-box; padding: 20px 20px 16px;
+  background: var(--invite-bg); color: var(--invite-ink); border-radius: 16px;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / .06), 0 18px 50px rgb(0 0 0 / .22); font-size: 13px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .invite-dialog { --invite-bg: #2a2a2a; --invite-field: #333; --invite-ink: #f0f0f0; --invite-quiet: #a3a3a3; --invite-line: #444; }
+}
+:root[data-theme="dark"] .invite-dialog { --invite-bg: #2a2a2a; --invite-field: #333; --invite-ink: #f0f0f0; --invite-quiet: #a3a3a3; --invite-line: #444; }
+.invite-dialog h2 { margin: 0 0 4px; font-size: 15px; font-weight: 600; letter-spacing: -.005em; }
+.invite-sub { margin: 0 0 14px; color: var(--invite-quiet); font-size: 12.5px; }
+.invite-label { display: block; margin: 0 0 6px; color: var(--invite-quiet); font-size: 12px; }
+.invite-emails {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 36px; box-sizing: border-box; padding: 4px 6px;
+  margin-bottom: 12px; border-radius: 8px; background: var(--invite-field); cursor: text;
+  box-shadow: 0 0 0 1px var(--invite-line);
+}
+.invite-emails:focus-within { box-shadow: 0 0 0 2px #8FA6CC; }
+.invite-emails input { flex: 1 0 120px; min-width: 0; height: 26px; padding: 0 4px; border: 0; outline: 0; background: transparent; color: var(--invite-ink); font: inherit; font-size: 13px; }
+.invite-emails input::placeholder { color: var(--invite-quiet); }
+.invite-chip {
+  display: inline-flex; align-items: center; gap: 4px; height: 24px; padding: 0 4px 0 8px; border-radius: 6px;
+  background: var(--invite-bg); box-shadow: 0 0 0 1px var(--invite-line); font-size: 12.5px; max-width: 100%;
+}
+.invite-chip.is-invalid { box-shadow: 0 0 0 1px #e5484d; color: #c62a2f; }
+.invite-chip button { display: grid; place-items: center; width: 16px; height: 16px; padding: 0; border: 0; border-radius: 3px; background: transparent; color: var(--invite-quiet); cursor: pointer; }
+.invite-chip button:hover { background: var(--invite-line); color: var(--invite-ink); }
+
+.invite-role { position: relative; margin-bottom: 12px; }
+.invite-role-trigger {
+  display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 7px 12px; gap: 8px;
+  border: 0; border-radius: 8px; background: var(--invite-field); color: var(--invite-ink); text-align: left; font: inherit; cursor: pointer;
+  box-shadow: 0 0 0 1px var(--invite-line);
+}
+.invite-role-trigger svg { color: var(--invite-quiet); flex: none; }
+.invite-role b, .invite-role small { display: block; }
+.invite-role b { font-size: 13px; font-weight: 400; }
+.invite-role small { font-size: 12px; color: var(--invite-quiet); margin-top: 1px; }
+.invite-role-menu {
+  position: absolute; z-index: 2; left: 0; right: 0; top: calc(100% + 4px); padding: 4px; border-radius: 10px;
+  background: var(--invite-field); box-shadow: 0 0 0 1px var(--invite-line), 0 10px 28px rgb(0 0 0 / .16);
+}
+.invite-role-menu button {
+  display: flex; align-items: flex-start; gap: 4px; width: 100%; padding: 6px 8px 6px 4px; border: 0; border-radius: 6px;
+  background: transparent; color: var(--invite-ink); text-align: left; font: inherit; cursor: pointer;
+}
+.invite-role-menu button:hover { background: color-mix(in srgb, var(--invite-ink) 6%, transparent); }
+.invite-role-menu button.is-selected { background: #304D7A; color: #fff; }
+.invite-role-menu button.is-selected small { color: rgb(255 255 255 / .9); }
+.invite-role-check { display: grid; place-items: center; width: 16px; height: 18px; flex: none; }
+
+.invite-note { display: flex; gap: 10px; padding: 12px; border-radius: 8px; background: color-mix(in srgb, var(--invite-ink) 5%, transparent); color: var(--invite-quiet); }
+.invite-note svg { flex: none; margin-top: 1px; }
+.invite-note p { margin: 0; font-size: 12.5px; line-height: 1.5; }
+.invite-note b { font-weight: 500; color: var(--invite-ink); }
+.invite-error { margin: 10px 0 0; font-size: 12px; color: #c62a2f; }
+.invite-error button { border: 0; padding: 0; background: none; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; }
+.invite-dialog footer { display: flex; justify-content: flex-end; align-items: center; gap: 8px; margin-top: 16px; }
+.invite-secondary, .invite-primary { height: 30px; padding: 0 12px; border: 0; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.invite-secondary { background: transparent; color: var(--invite-quiet); }
+.invite-secondary:hover { color: var(--invite-ink); background: color-mix(in srgb, var(--invite-ink) 6%, transparent); }
+.invite-primary { background: #1c1c1c; color: #fff; }
+.invite-primary:hover { background: #000; }
+.invite-primary:disabled { opacity: .45; cursor: default; }
+:root[data-theme="dark"] .invite-primary { background: #f0f0f0; color: #111; }
+.invite-results { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 6px; }
+.invite-results li { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--invite-field); box-shadow: 0 0 0 1px var(--invite-line); }
+.invite-results span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.invite-results em { flex: none; font-style: normal; color: var(--invite-quiet); font-size: 12px; }

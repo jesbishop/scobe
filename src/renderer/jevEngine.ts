@@ -1,3 +1,4 @@
+import { isCanvasConversation } from '../shared/chatBuildPolicy'
 import type { DesignNode } from '../shared/types'
 import type { JevAnswers, JevChoiceAnswer, JevQuestions } from '../shared/jev'
 import { enableAutoLayoutOnFrame, expandWithDescendants, isAutoLayout, normalizePadding, reflowAutoLayout } from '../shared/layoutEngine'
@@ -29,6 +30,7 @@ export type JevStep = {
 export type JevOption = { key: string; label: string; probability: number }
 
 export type JevDecision = {
+  checkpoint?: import('./canvasEditCheckpoint').CanvasEditCheckpoint
   id: string
   request: string
   status: 'deciding' | 'applied' | 'needs-choice' | 'noop' | 'error' | 'undone'
@@ -41,6 +43,7 @@ export type JevDecision = {
 }
 
 export type JevCanvas = {
+  fileId?: string
   nodes: DesignNode[]
   pageId: string
   defaultPageId: string
@@ -76,7 +79,7 @@ const ACTIONS: Record<Exclude<Action, 'command' | 'delegate'>, string> = {
   create:
     'Start a brand-new, separate design (e.g. "make a card", "create a login dialog") because the canvas has no design yet, or the user explicitly asks for a new or another one.',
   edit: 'Change something that already exists: its text or label, size, width, color, style variant, alignment, spacing, corners, shadow, order, or checked state.',
-  remove: 'Delete, remove, or get rid of an existing element.',
+  remove: 'Delete an entire existing layer only when the user explicitly names the object to delete (for example delete this rectangle). Removing a fill, stroke, shadow, effect, rounding, or other property is an edit, never layer deletion.',
   none: 'Not a design instruction: filler, chit-chat, thinking out loud, a question, or an incomplete fragment.'
 }
 
@@ -362,7 +365,7 @@ export function buildContext(request: string, canvas: JevCanvas): JevContext {
       detail: `${where}${flags.length ? ` — ${flags.join(', ')}` : ''}`
     }
   })
-  const pointer = pointerComponent ? candidates.find((item) => item.node.id === pointerComponent.id) || null : null
+  const pointer = focusNode ? candidates.find((item) => item.node.id === focusNode.id) || null : null
   const selectedCandidates = candidates.filter((item) => selectedIdSet.has(item.node.id))
 
   const depthOf = (node: DesignNode) => {
@@ -668,6 +671,8 @@ export function splitRequests(text: string): string[] {
     .flatMap((sentence) => sentence.split(CLAUSE_BREAK))
     .map((part) => part.trim().replace(/^(and|then)\s+/i, ''))
     .filter((part) => part && !isNoise(part))
+    .map((part, index, parts) => index > 0 && /\bshadow\b/i.test(parts[0]) && /^(?:set|change|adjust)\s+(?:the\s+)?(?:x|y|blur|spread|opacity|colou?r)\b/i.test(part)
+      ? part.replace(/^(set|change|adjust)\s+/i, '$1 shadow ') : part)
 }
 
 // ---- plan + apply ----
@@ -675,6 +680,7 @@ export function splitRequests(text: string): string[] {
 export type JevPlan = {
   action: Action
   target: Candidate | null
+  nativeShape?: string
   kind: UiKind
   edit: Edit
   position: Position
@@ -731,7 +737,18 @@ export function planFromAnswers(ctx: JevContext, answers: JevAnswers, override?:
  * Instant local plan when the transcript + pointer already make the edit obvious.
  * Skips the Jev round-trip so typing feels real-time; Send still re-checks with Jev.
  */
+export function isExplicitLayerRemoval(request: string): boolean {
+  // Property language must never authorize deleting its containing layer.
+  if (/\b(fill|background|stroke|border|outline|shadow|effect|blur|glow|rounding|corner|radius|opacity|transparency|blend|gradient|padding|gap|spacing|font|bold|italic|underline|decoration)s?\b/i.test(request)) return false
+  if (/\b(?:from|inside|within|without|but keep|keep the|keep its)\b/i.test(request)) return false
+  return /\b(?:delete|remove|erase|get rid of)\s+(?:(?:the|this|that|selected|entire|whole|my|a|an)\s+)*(?:frame|shape|rectangle|rect|circle|ellipse|triangle|star|polygon|line|arrow|path|text(?:\s+layer)?|layer|object|element|component|group|section|image|button)s?\b/i.test(request)
+}
+
 export function fastPlanFromRequest(request: string, ctx: JevContext): JevPlan | null {
+  if (isCanvasConversation(request)) return null
+  const creation = request.match(/^\s*(?:please\s+)?(?:add|draw|create|insert|make)\s+(?:(?:a|an|new|another)\s+)?(?:(?:red|blue|green|yellow|black|white|purple|pink|orange|gray|grey|dashed|dotted|solid|horizontal|vertical|thin|thick|rounded|#[0-9a-f]{3,6})\s+)*(line|arrow|rectangle|rect|square|circle|ellipse|oval|triangle|diamond|pentagon|hexagon|octagon|polygon|star|frame|section)\b/i)
+  if (creation) return {action:'add',nativeShape:creation[1].toLowerCase(),kind:'divider',edit:'text',position:'end',target:ctx.pointer,confidence:1,targetConfidence:1}
+
   const command = matchCommand(request, ctx.selected)
   if (command) {
     return { action: 'command', command, target: ctx.pointer, kind: 'text', edit: 'text', position: 'end', confidence: 1, targetConfidence: 1 }
@@ -788,7 +805,7 @@ export function fastPlanFromRequest(request: string, ctx: JevContext): JevPlan |
   if (/\bhorizontal\b|\brow\b|\bside\s*by\s*side\b/.test(t)) return { ...base, edit: 'horizontal' }
   if (/\bvertical\b|\bcolumn\b|\bstack\b/.test(t)) return { ...base, edit: 'vertical' }
   if (/\b(hide|hidden)\b/.test(t)) return { ...base, edit: 'hide' }
-  if (/\b(delete|remove|get rid)\b/.test(t)) {
+  if (isExplicitLayerRemoval(request)) {
     return { ...base, action: 'remove', edit: 'text' }
   }
   if (/\bprimary\b/.test(t)) return { ...base, edit: 'style_primary' }
@@ -866,6 +883,26 @@ function containerFor(plan: JevPlan, ctx: JevContext, nodes: DesignNode[], byId:
 }
 
 function applyAdd(plan: JevPlan, ctx: JevContext, canvas: JevCanvas): ApplyResult {
+  if (plan.nativeShape) {
+    const kind=plan.nativeShape
+    const line=kind==='line'||kind==='arrow'
+    const polygons:Record<string,number>={triangle:3,diamond:4,pentagon:5,hexagon:6,octagon:8,polygon:5}
+    const type:DesignNode['type']=line?kind as 'line'|'arrow':['circle','ellipse','oval'].includes(kind)?'ellipse':kind==='star'?'star':polygons[kind]?'polygon':kind==='frame'?'frame':kind==='section'?'section':'rect'
+    const parent=plan.target?.node.type==='frame' && !/\b(?:on|to) the canvas\b/i.test(ctx.request)?plan.target.node:null
+    const verticalLine=line && /\bvertical\b/i.test(ctx.request)
+    const width=line?(verticalLine?0:240):type==='frame'?320:160
+    const height=line?(verticalLine?240:0):type==='frame'?240:['circle','square','star'].includes(kind)?160:100
+    const node:DesignNode={id:crypto.randomUUID(),type,pageId:canvas.pageId,parentId:parent?.id||null,name:kind==='frame'?'Frame':kind[0].toUpperCase()+kind.slice(1),x:parent?16:Math.round(canvas.center.x-width/2),y:parent?16:Math.round(canvas.center.y-height/2),width,height,
+      ...(line?{stroke:extractColor(ctx.request)||'#1A1A1A',strokeWidth:2,strokeAlign:'center' as const}:{fill:extractColor(ctx.request)||'#D9D9D9'}),
+      ...(polygons[kind]?{polygonCount:polygons[kind]}:{}),...(kind==='star'?{starCount:5,starRatio:.382}:{})}
+    const working=[...canvas.nodes,node]
+    const properties=matchCapabilities(ctx.request,node).filter(edit=>capabilityById(edit.id)?.appliesTo(node,working))
+    const result=properties.length?applyProperties(properties,[node],working,ctx.request,n=>n.name||n.type):null
+    if (result && 'error' in result) return result
+    const finalNodes=(result && 'nodes' in result ? result.nodes : working).map(item=>item.id===node.id&&!parent?{...item,...(!properties.some(edit=>edit.id==='x')?{x:Math.round(canvas.center.x-(item.width||0)/2)}:{}),...(!properties.some(edit=>edit.id==='y')?{y:Math.round(canvas.center.y-(item.height||0)/2)}:{})}:item)
+    return {nodes:finalNodes,summary:'Added '+node.name,touchedId:node.id}
+  }
+
   const nodes = canvas.nodes
   const byId = byIdMap(nodes)
   const kind = plan.kind
@@ -1033,7 +1070,9 @@ function applyEdit(plan: JevPlan, ctx: JevContext, canvas: JevCanvas): ApplyResu
       const surface =
         target.type === 'text' ? target : target.uiRole === 'checkbox' ? find('checkbox-box') : target.uiRole === 'field' ? find('field-box') : target
       if (!surface) break
-      patch(surface, { fill: color, fills: undefined, fillOpacity: 1 })
+      if (surface.type === 'line' || surface.type === 'arrow' || (surface.type === 'path' && !surface.closed)) {
+        patch(surface, { stroke: color, strokePaint: undefined, strokeWidth: surface.strokeWidth ?? 2 })
+      } else patch(surface, { fill: color, fills: undefined, fillOpacity: 1 })
       if (target.uiRole === 'button' || target.uiRole === 'badge') {
         const light = ['#ffffff', '#eab308'].includes(color)
         for (const t of texts) patch(t, { fill: light ? UI.foreground : UI.primaryForeground })
@@ -1190,7 +1229,7 @@ function applyEdit(plan: JevPlan, ctx: JevContext, canvas: JevCanvas): ApplyResu
 function applyRemove(plan: JevPlan, canvas: JevCanvas): ApplyResult {
   if (!plan.target) return { error: 'Point at the element you want to remove.' }
   const byId = byIdMap(canvas.nodes)
-  const target = componentOf(plan.target.node, byId)
+  const target = byId.get(plan.target.node.id) || plan.target.node
   const doomed = expandWithDescendants(canvas.nodes, new Set([target.id]))
   return {
     nodes: canvas.nodes.filter((node) => !doomed.has(node.id)),
@@ -1206,8 +1245,12 @@ export function applyPlan(plan: JevPlan, ctx: JevContext, canvas: JevCanvas): Ap
       return applyAdd(plan, ctx, canvas)
     case 'edit':
       return applyEdit(plan, ctx, canvas)
-    case 'remove':
+    case 'remove': {
+      const properties = plan.target ? matchCapabilities(ctx.request, plan.target.node, ctx.lastEdit) : []
+      if (properties.length) return applyEdit({ ...plan, action: 'edit', edit: 'property', properties }, ctx, canvas)
+      if (!isExplicitLayerRemoval(ctx.request)) return { error: 'Nothing was deleted. Name the property to remove, such as “remove the stroke”. To delete an entire object, say “delete the selected shape”.' }
       return applyRemove(plan, canvas)
+    }
     default:
       return { error: 'Not a design instruction.' }
   }

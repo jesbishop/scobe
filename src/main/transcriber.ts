@@ -1,8 +1,9 @@
+import { normalizeVoiceAudio } from '../shared/voiceSignal'
 import { join } from 'node:path'
 import { app } from 'electron'
 import type { TranscriberStatus } from '../shared/jev'
 
-const MODEL = 'Xenova/whisper-base.en'
+const MODEL = 'Xenova/whisper-small.en'
 
 type Recognizer = (audio: Float32Array, opts?: Record<string, unknown>) => Promise<{ text: string } | { text: string }[]>
 
@@ -64,7 +65,7 @@ export async function transcribe(audio: unknown): Promise<string> {
   const pcm = asPcm(audio)
   if (pcm.length < 1600) return ''
   const asr = await warmTranscriber()
-  const out = await asr(pcm)
+  const out = await asr(normalizeVoiceAudio(pcm))
   const text = Array.isArray(out) ? out.map((item) => item.text).join(' ') : out.text
   return text
     .replace(/\[[^\]]*\]|\([^)]*\)/g, ' ')

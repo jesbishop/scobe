@@ -1,0 +1,55 @@
+/* Play controls above a repository page, and the live-mode card around it. */
+.rlc-actions, .rlc-live-actions { position: fixed; z-index: 44; display: flex; align-items: center; gap: 6px; transform: translate(-100%, -100%); }
+.rlc-live-actions { transform: translate(-100%, -50%); gap: 10px; }
+.rlc-icon {
+  display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 7px;
+  background: #fff; color: #222; cursor: pointer; box-shadow: 0 0 0 1px rgb(0 0 0 / .1), 0 1px 3px rgb(0 0 0 / .08);
+}
+.rlc-icon:hover { background: #f2f2f2; }
+.rlc-icon.is-flat { background: transparent; box-shadow: none; }
+.rlc-icon.is-flat:hover { background: rgb(0 0 0 / .06); }
+.rlc-play, .rlc-stop {
+  position: relative; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+  background: #304D7A; color: #fff; cursor: pointer; box-shadow: 0 1px 3px rgb(0 0 0 / .2);
+}
+.rlc-play { width: 28px; height: 28px; }
+.rlc-play svg { margin-left: 2px; }
+.rlc-stop { width: 34px; height: 34px; }
+.rlc-play:hover, .rlc-stop:hover { background: #263E63; }
+.rlc-play:focus-visible, .rlc-stop:focus-visible, .rlc-icon:focus-visible { outline: 2px solid #304D7A; outline-offset: 2px; }
+.rlc-tip {
+  position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 8px;
+  padding: 6px 10px; border-radius: 8px; background: #1b1b1b; color: #fff; font-size: 12.5px; white-space: nowrap; pointer-events: none;
+}
+.rlc-tip b { font-weight: 600; }
+.rlc-tip kbd { font: inherit; color: rgb(255 255 255 / .55); }
+.rlc-play:hover .rlc-tip, .rlc-play:focus-visible .rlc-tip { display: flex; }
+
+.rlc-card {
+  position: fixed; z-index: 3; pointer-events: none; box-sizing: border-box;
+  background: #fff; border: 1.5px solid #304D7A; border-radius: 16px; box-shadow: 0 10px 36px rgb(0 0 0 / .12);
+}
+.rlc-handle { position: fixed; z-index: 44; box-sizing: border-box; border-radius: 999px; background: #e7e7e7; border: 2px solid #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .1); }
+.rlc-handle.is-side { width: 10px; height: 48px; cursor: ew-resize; }
+.rlc-handle.is-bottom { width: 48px; height: 10px; cursor: ns-resize; }
+.rlc-handle:hover, .rlc-handle.is-active { background: #304D7A; }
+.rlc-ruler { position: fixed; z-index: 44; height: 30px; border-bottom: 1px solid #c9c9c9; }
+.rlc-tick {
+  position: absolute; bottom: -1px; width: 1px; height: 10px; padding: 0; border: 0; background: #a8a8a8; cursor: pointer;
+}
+.rlc-tick::after { content: ''; position: absolute; inset: -14px -8px -4px; }
+.rlc-tick span { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); font-size: 12px; color: #8a8a8a; white-space: nowrap; }
+.rlc-tick:hover { background: #304D7A; }
+.rlc-tick:hover span { color: #304D7A; }
+.rlc-size {
+  position: fixed; z-index: 45; transform: translate(-50%, -100%); padding: 6px 12px; border-radius: 8px;
+  background: #1b1b1b; color: #fff; font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) { .rlc-handle { transition: background .12s; } }
+[data-theme='dark'] .rlc-icon { background:#2a2a2a; color:#f0f0f0; box-shadow:0 0 0 1px rgb(255 255 255 / .1); }
+[data-theme='dark'] .rlc-icon:hover { background:#333; }
+[data-theme='dark'] .rlc-icon.is-flat { background:transparent; box-shadow:none; }
+[data-theme='dark'] .rlc-handle { background:#4a4a4a; border-color:#262626; }
+[data-theme='dark'] .rlc-ruler { border-color:#4a4a4a; }
+[data-theme='dark'] .rlc-tick { background:#6a6a6a; }
+[data-theme='dark'] .rlc-tick span { color:#a3a3a3; }

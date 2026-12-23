@@ -6,6 +6,9 @@ export type BuildEvent =
   | { type: 'mcp:status'; running: boolean; url: string; port: number }
   | { type: 'ui:open-coding-agent'; agentId: string; projectName?: string }
   | { type: 'ui:set-page'; pageId: string }
+  | { type: 'ui:reveal-rect'; x: number; y: number; width: number; height: number; selectBrowserId?: string }
+  | { type: 'ui:prototype-generating'; frameId: string; active: boolean; label?: string }
+  | { type: 'ui:browser-geometry'; frameId: string; x: number; y: number; width?: number; height?: number }
 
 type Listener = (event: BuildEvent) => void
 

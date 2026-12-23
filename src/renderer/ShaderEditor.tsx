@@ -81,12 +81,17 @@ function useOutsideClose(open: boolean, root: RefObject<HTMLElement | null>, clo
 
 export function ShaderEditor({
   paint,
-  onChange
+  onChange,
+  libraryTitle,
+  autoOpenLibrary = false
 }: {
   paint: ShaderPaint
   onChange: (paint: ShaderPaint) => void
   /** @deprecated Pickers always open beside the host popover now. */
   pickerBeside?: boolean
+  libraryTitle?: string
+  /** Open the shader library right away (an effect was just switched to Shader). */
+  autoOpenLibrary?: boolean
 }) {
   const root = useRef<HTMLDivElement>(null)
   const chipRef = useRef<HTMLButtonElement>(null)
@@ -96,6 +101,15 @@ export function ShaderEditor({
   const [editing, setEditing] = useState<{ target: ColorTarget; anchor: DOMRect | null; paint: Paint } | null>(null)
   const closeMore = useRef(() => setMoreOpen(false)).current
   useOutsideClose(moreOpen, moreRef, closeMore)
+
+  useEffect(() => {
+    if (!autoOpenLibrary) return
+    const frame = requestAnimationFrame(() => {
+      const host = hostRect(root.current)
+      if (host) setLibraryAnchor(new DOMRect(host.left, host.top, host.width, host.height))
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [autoOpenLibrary])
 
   const controls = SHADER_CONTROLS[paint.shader] || []
   const maxColors = maxShaderColors(paint.shader)
@@ -437,6 +451,7 @@ export function ShaderEditor({
         placement="beside"
         anchor={libraryAnchor}
         ignoreRef={chipRef}
+        title={libraryTitle}
         selectedKind={paint.shader}
         onClose={() => setLibraryAnchor(null)}
         onSelect={(kind) => {

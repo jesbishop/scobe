@@ -1,3 +1,4 @@
+import { themeCanvasColor } from './themeStyles'
 /** Color space conversions for Figma-style picker (Hex / RGB / CSS / HSL / HSB). */
 
 export type RGB = { r: number; g: number; b: number }
@@ -220,11 +221,20 @@ export function deriveDarkCanvasFill(hex: string): string {
   return rgbToHex(hslToRgb({ h: hsl.h, s: nextS, l: nextL }))
 }
 
+/**
+ * The page (canvas) background. A page still on the default colour (#EEEEEE / #2C2C2C) takes the chosen theme's
+ * canvas colour, so it changes with the theme; a colour you set yourself always wins.
+ */
+export function isDefaultPageFill(page: { fill?: string; fillDark?: string }): boolean {
+  const light = (page.fill || '#EEEEEE').toUpperCase(), dark = (page.fillDark || '#2C2C2C').toUpperCase()
+  return light === '#EEEEEE' && dark === '#2C2C2C'
+}
+
 export function resolvePageFill(
   page: { fill?: string; fillDark?: string; fillHidden?: boolean },
   theme: 'light' | 'dark'
 ): string {
-  if (page.fillHidden) return theme === 'dark' ? '#2C2C2C' : '#EEEEEE'
+  if (page.fillHidden || isDefaultPageFill(page)) return parseHex(themeCanvasColor(theme), theme === 'dark' ? '#2C2C2C' : '#EEEEEE')
   if (theme === 'dark') {
     return parseHex(page.fillDark || deriveDarkCanvasFill(page.fill || '#EEEEEE'), '#2C2C2C')
   }

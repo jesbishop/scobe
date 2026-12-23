@@ -398,15 +398,23 @@ export function TypeSettingsPopup({
   useLayoutEffect(() => {
     const el = root.current
     if (!el) return
-    const width = el.offsetWidth
-    const height = el.offsetHeight
-    const panel = el.parentElement?.closest('.rightbar') as HTMLElement | null
-    const panelLeft = panel ? panel.getBoundingClientRect().left : (anchor?.left ?? 400) - 16
-    let left = panelLeft - width - 8
-    if (left < 8) left = Math.min(window.innerWidth - width - 8, (anchor?.right ?? 0) + 8)
-    const top = Math.max(8, Math.min(window.innerHeight - height - 8, (anchor?.top ?? 120) - 180))
-    setPos({ top, left })
-  }, [anchor?.top, anchor?.left, anchor?.right, tab, Boolean(node.textTruncation), node.textDecoration])
+    const panel = ignoreRef?.current?.closest('.rightbar') as HTMLElement | null
+    const place = () => {
+      const width = el.offsetWidth, height = el.offsetHeight
+      const button = ignoreRef?.current?.getBoundingClientRect()
+      const panelLeft = panel?.getBoundingClientRect().left ?? button?.left ?? anchor?.left ?? window.innerWidth
+      const left = Math.max(8, Math.min(window.innerWidth - width - 8, panelLeft - width - 8))
+      const top = Math.max(8, Math.min(window.innerHeight - height - 8, (button?.top ?? anchor?.top ?? 120) - 180))
+      setPos(previous => previous?.top === top && previous.left === left ? previous : { top, left })
+    }
+    const observer = new ResizeObserver(place)
+    observer.observe(el)
+    if (panel) observer.observe(panel)
+    window.addEventListener('resize', place)
+    window.addEventListener('scroll', place, true)
+    place()
+    return () => { observer.disconnect(); window.removeEventListener('resize', place); window.removeEventListener('scroll', place, true) }
+  }, [ignoreRef, anchor?.top, anchor?.left, anchor?.right, tab, Boolean(node.textTruncation), node.textDecoration])
 
   const decoration = node.textDecoration || 'none'
   const decorated = decoration !== 'none'
@@ -879,7 +887,7 @@ export function TypeSettingsPopup({
     </div>
   )
 
-  return (
+  return createPortal(
     <div
       ref={root}
       className="fill-picker type-settings"
@@ -950,6 +958,7 @@ export function TypeSettingsPopup({
           </div>,
           document.body
         )}
-    </div>
+    </div>,
+    document.body
   )
 }

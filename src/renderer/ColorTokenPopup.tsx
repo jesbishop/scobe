@@ -1,3 +1,4 @@
+import {sampleColor} from './ColorSampler'
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { AddIcon, CloseIcon, ContentCopyIcon, DeleteOutlinedIcon, FilterNoneIcon, KeyboardArrowDownIcon, MoreHorizIcon, SearchIcon } from './lucideIcons'
@@ -245,7 +246,7 @@ export function ColorTokenPopup({
       }
     }
     const onDown = (event: MouseEvent) => {
-      if (root.current?.contains(event.target as Node)) return
+      if (root.current?.contains(event.target as Node)||(event.target as Element)?.closest?.('.color-sampler-overlay')) return
       onClose()
     }
     window.addEventListener('keydown', onKey)
@@ -516,7 +517,7 @@ export function ColorTokenPopup({
                 </button>
               </div>
               <span className="color-token-picker-actions">
-                <button type="button" title="Eyedropper" aria-label="Eyedropper" onClick={openPicker}>
+                <button type="button" title="Eyedropper" aria-label="Eyedropper" onClick={()=>{void sampleColor('hsb').then(color=>{if(color)setHex(color)}).catch(()=>{})}}>
                   <EyedropperIcon />
                 </button>
                 <button type="button" title="More" aria-label="More">

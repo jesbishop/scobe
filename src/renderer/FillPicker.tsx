@@ -1,4 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+import {sampleColor} from './ColorSampler'
+import {VariableLibrary,currentVariableFile,useVariableInspector} from './VariableLibrary'
+import {readVariables} from './variableStore'
+import {resolveVariable} from '../shared/variables'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react'
 import { motion, useReducedMotion } from 'motion/react'
 import { besidePopoverMotion } from './popoverMotion'
 import { AddIcon, RemoveIcon } from './lucideIcons'
@@ -80,6 +84,13 @@ function saveStudioWidth(width: number): void {
 }
 
 type Props = {
+  bindingField?: 'fill'|'stroke'
+  initialTab?: 'custom'|'libraries'
+  variableMode?: boolean
+  colorModeControl?: ReactNode
+  libraryModeId?: string
+  libraryVariableId?: string
+  onVariableSelect?: (id:string)=>void
   strokeMode?: boolean
   above?: boolean
   paint: Paint
@@ -102,10 +113,11 @@ type Props = {
 }
 
 export function FillPicker({
-  paint, above = false, strokeMode = false,
+  paint, bindingField, initialTab='custom', above = false, strokeMode = false,variableMode=false,libraryModeId,libraryVariableId,onVariableSelect,
+  colorModeControl,
   pageColors = [],
   colorSets,
-  onChange,
+  onChange:onPaintChange,
   onClose,
   anchor,
   solidOnly = false,
@@ -114,8 +126,11 @@ export function FillPicker({
   kinds,
   canvasHandles = true
 }: Props) {
-  const [tab, setTab] = useState<'custom' | 'libraries'>('custom')
-  const [format, setFormat] = useState<ColorFormat>('hex')
+  const inspector=useVariableInspector()
+  const bindingProperty=bindingField||(strokeMode?'stroke':'fill')
+  const onChange=(next:Paint)=>{if(inspector.node&&canvasHandles&&inspector.node.variableBindings?.[bindingProperty])window.dispatchEvent(new CustomEvent('scobe:bind-variable',{detail:{id:'',field:bindingProperty}}));onPaintChange(next)}
+  const [tab, setTab] = useState<'custom' | 'libraries'>(initialTab)
+  const [format, setFormat] = useState<ColorFormat>(variableMode?'hsb':'hex')
   const [formatOpen, setFormatOpen] = useState(false)
   const [activeStopId, setActiveStopId] = useState<string | null>(
     paint.type === 'gradient' ? paint.stops[0]?.id || null : null
@@ -149,7 +164,7 @@ export function FillPicker({
     const onDown = (event: MouseEvent) => {
       const target = event.target as Element | null
       if (root.current?.contains(target)) return
-      if (target?.closest?.('[data-gradient-handles], .shape-capture-overlay, .shader-fills-popup.is-beside')) return
+      if (target?.closest?.('[data-gradient-handles], .shape-capture-overlay, .color-sampler-overlay, .shader-fills-popup.is-beside, .variable-library-sources.is-beside')) return
       onClose()
     }
     const onKey = (event: KeyboardEvent) => {
@@ -195,6 +210,7 @@ export function FillPicker({
       setPos({ top: 120, left: 80 })
       return
     }
+    if(variableMode){setPos({left:Math.max(8,Math.min(window.innerWidth-width-8,anchorLeft)),top:Math.max(48,Math.min(window.innerHeight-height-8,anchorTop))});return}
     if (above) {
       setPos({ left: Math.max(8, Math.min(window.innerWidth - width - 8, anchorLeft)), top: Math.max(8, anchorTop - height - 10) })
       return
@@ -214,7 +230,7 @@ export function FillPicker({
     // Image editing sits on the bottom of the page and grows upward.
     const top = imageStudioRef.current ? Math.max(studioTopLimit(), lowest) : Math.max(8, Math.min(lowest, anchorTop - 48))
     setPos({ top, left })
-  }, [anchorTop, anchorLeft, anchorRight, tab, type, sets.length > 0, beside, above])
+  }, [anchorTop, anchorLeft, anchorRight, tab, type, sets.length > 0, beside, above,variableMode])
 
   useEffect(() => {
     const onResize = () => setViewportHeight(window.innerHeight)
@@ -336,7 +352,7 @@ export function FillPicker({
   return (
     <motion.div
       ref={root}
-      className={`fill-picker${solidOnly ? ' is-solid-only' : ''}${imageStudio ? ' is-image-studio' : ''}`}
+      className={`fill-picker${variableMode?' is-variable-color':''}${solidOnly ? ' is-solid-only' : ''}${imageStudio ? ' is-image-studio' : ''}`}
       style={{
         ...(pos ? { top: pos.top, left: pos.left } : { top: 0, left: 0, visibility: 'hidden' as const }),
         ...(imageStudio ? { width: popupWidth } : null),
@@ -372,7 +388,7 @@ export function FillPicker({
             </>
           )}
         </div>
-        {!strokeMode && (
+        {!strokeMode && !variableMode && (
           <button type="button" className="fill-picker-icon-btn" title="Create style" disabled>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
               <path d="M8 2.5v11M2.5 8h11" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />
@@ -386,11 +402,12 @@ export function FillPicker({
         </button>
       </div>
 
+      {colorModeControl}
       {tab === 'libraries' ? (
-        <div className="fill-picker-empty">Document and team libraries coming soon.</div>
+        <VariableLibrary embedded type="color" modeId={libraryModeId} currentId={libraryVariableId} field={variableMode?undefined:bindingProperty} onSelect={id=>{if(onVariableSelect){onVariableSelect(id);return}const state=readVariables(currentVariableFile()),value=resolveVariable(state,id);if(value&&typeof value==='object'&&'hex'in value){onChange({type:'solid',color:value.hex,opacity:value.opacity});window.dispatchEvent(new CustomEvent('scobe:bind-variable',{detail:{id,field:bindingProperty}}));onClose()}}}/>
       ) : (
         <>
-          {!strokeMode && (
+          {!strokeMode && !variableMode && (
             <div className="fill-type-row">
               {PAINT_KINDS.map((item) => (
                 <button
@@ -921,15 +938,10 @@ function ColorWheel({
   const trackValue = (clientX: number, rect: DOMRect) => clamp((clientX - rect.left - 8) / Math.max(1, rect.width - 16))
   const thumbLeft = (value: number) => `calc(8px + (100% - 16px) * ${clamp(value)})`
 
+  const [sampling,setSampling]=useState(false)
   const eyeDrop = async () => {
-    const EyeDropperCtor = (window as Window & { EyeDropper?: new () => { open: () => Promise<{ sRGBHex: string }> } }).EyeDropper
-    if (!EyeDropperCtor) return
-    try {
-      const result = await new EyeDropperCtor().open()
-      onChange(parseHex(result.sRGBHex), opacity)
-    } catch {
-      /* cancelled */
-    }
+    setSampling(true)
+    try {const color=await sampleColor(format);if(color)onChange(parseHex(color),opacity)} catch { /* Leave the current color unchanged when sampling is unavailable. */ } finally {setSampling(false)}
   }
 
   const rgb = hexToRgb(color)
@@ -966,7 +978,7 @@ function ColorWheel({
       </div>
 
       <div className="fill-sliders">
-        <button type="button" className="fill-eyedropper" title="Eyedropper" onClick={() => void eyeDrop()}>
+        <button type="button" className={'fill-eyedropper'+(sampling?' is-on':'')} aria-pressed={sampling} disabled={sampling} title="Eyedropper" onClick={() => void eyeDrop()}>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden>
             <path
               d="M9.6 4.1 11.1 2.6a1.7 1.7 0 0 1 2.4 2.4l-1.5 1.5.6.6-1 1-4-4 1-1 .6.6ZM8.4 5.9 3.6 10.7c-.3.3-.4.6-.4 1v.9l-.9.9.9.9.9-.9h.9c.4 0 .7-.1 1-.4l4.8-4.8"

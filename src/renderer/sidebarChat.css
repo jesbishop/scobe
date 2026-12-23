@@ -1,0 +1,25 @@
+.sidebar-chat { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden; background: var(--sidebar); }
+.sidebar-chat-header { display: flex; align-items: center; gap: 8px; padding: 8px 12px; }
+.sidebar-chat-header select { flex: 1; min-width: 0; background: var(--sidebar); color: var(--text); font: inherit; font-size: 13px; border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
+.sidebar-chat-header button { display: grid; place-items: center; width: 28px; height: 28px; background: transparent; color: var(--text); border: 0; border-radius: 5px; cursor: pointer; }
+.sidebar-chat-header button:hover { background: var(--hover); }
+.sidebar-chat .chat-workspace { padding: 0; }
+.sidebar-chat .chat-thread { padding: 16px 12px; }
+.sidebar-chat .chat-thread-inner { width: 100%; max-width: 100%; margin: 0; gap: 18px; }
+.sidebar-chat .chat-bubble { max-width: 100%; font-size: 13px; overflow-wrap: anywhere; }
+.sidebar-chat .chat-empty { padding: 24px 14px; }
+.sidebar-chat .chat-empty h1 { font-size: 18px; }
+.sidebar-chat .chat-empty p { font-size: 13px; }
+.sidebar-chat .chat-message-actions { flex-wrap: wrap; }
+.sidebar-chat-composer { flex: none; padding: 8px 12px 14px; }
+.sidebar-chat-composer .cursor-composer { width: 100%; min-width: 0; margin: 0; padding: 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--sidebar); box-shadow: none; }
+.sidebar-chat-composer .cursor-composer:focus-within { border-color: var(--blue); }
+.sidebar-chat-composer .cursor-composer-input { min-height: 48px; max-height: 160px; font-size: 13px; line-height: 1.5; }
+.sidebar-chat-composer .cursor-composer-row { flex-wrap: wrap; gap: 4px; }
+.sidebar-chat-composer .cursor-composer-left, .sidebar-chat-composer .cursor-composer-right { gap: 4px; }
+.sidebar-chat-composer .cursor-composer-right { margin-left: auto; }
+.sidebar-chat-composer .cursor-composer-mode-label { display: none; }
+.sidebar-chat-composer .chat-model-picker { font-size: 11px; max-width: 130px; }
+.sidebar-chat-composer .composer-attachments { max-height: 100px; overflow: auto; }
+.sidebar-chat-composer .composer-attachment img { width: 28px; height: 28px; border-radius: 4px; object-fit: cover; }
+

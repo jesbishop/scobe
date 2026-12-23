@@ -1,3 +1,4 @@
+import { captureCanvasEdit, restoreCanvasEdit, loadCanvasCheckpoint, type CanvasEditCheckpoint } from './canvasEditCheckpoint'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { DesignNode } from '../shared/types'
 import type { JevAnswers, JevQuestions } from '../shared/jev'
@@ -24,6 +25,7 @@ import {
   type JevStep
 } from './jevEngine'
 import { useVoiceCapture } from './useVoiceCapture'
+import { isQuickEditRequest } from '../shared/chatBuildPolicy'
 
 const STORAGE_KEY = 'vanta.jev.on'
 /** Only used when the transcript isn’t an obvious local edit — keep tiny. */
@@ -271,7 +273,7 @@ export function useJev({
           patch(id, (d) =>
             'error' in res
               ? { ...d, status: 'error', error: res.error, steps: actionSteps(label, res.error, 'done') }
-              : { ...d, status: 'applied', error: undefined, result: res.summary, steps: actionSteps(res.summary, '', 'done') }
+              : { ...d, status: 'applied', checkpoint: captureCanvasEdit(snapshots.current.get(id) || [], deps.current.getCanvas().nodes, pointerRef.current || deps.current.getCanvas().selectedIds[0], deps.current.getCanvas().fileId), error: undefined, result: res.summary, steps: actionSteps(res.summary, '', 'done') }
           )
         try {
           const run =
@@ -340,19 +342,21 @@ export function useJev({
         return { ok: true, summary: result.summary }
       }
 
+      const checkpoint = captureCanvasEdit(baseline.current || canvas.nodes, result.nodes, result.touchedId, canvas.fileId)
       snapshots.current.set(id, cloneNodes(baseline.current || canvas.nodes))
       baseline.current = null
       ready.current = null
       if (plan.edit === 'property' && plan.properties?.length) {
         // A repeat keeps pointing at the original wording so "again" stays "again" of that edit.
-        const repeated = plan.properties.every((edit) => edit.request)
+        const repeated = /^\s*(again|do (that|it) again|one more time|keep going|repeat( that)?)\s*[.!]?\s*$/i.test(request)
         lastEditRef.current = repeated && lastEditRef.current
           ? lastEditRef.current
-          : { properties: plan.properties.map((edit) => edit.id), request }
+          : { properties: plan.properties.map((edit) => edit.id), request: plan.properties[0]?.request || request, targetId: result.touchedId }
       }
       patch(id, (d) => ({
         ...d,
         status: 'applied',
+        checkpoint,
         meta: meta || d.meta,
         error: undefined,
         pointerLabel: liveCtx.pointer?.label,
@@ -460,7 +464,7 @@ export function useJev({
           return
         }
         // Clearly named actions and properties are deterministic; no need to re-ask Jev on send.
-        if (mode === 'apply' && local && (local.action === 'command' || local.edit === 'property')) {
+        if (mode === 'apply' && local && (local.action === 'command' || local.action === 'edit' || local.action === 'remove' || Boolean(local.nativeShape))) {
           paintPlan(decisionId, trimmed, local, 'apply')
           liveIdRef.current = null
           liveRequestRef.current = ''
@@ -613,13 +617,33 @@ export function useJev({
     [clearLiveDraft, evaluate]
   )
 
+  /** Commit recognized edits locally, without a model request or a separate Jev key. */
+  const tryQuickEdit = useCallback((text: string): boolean => {
+    if (!isQuickEditRequest(text)) return false
+    const parts = splitRequests(text)
+    if (!parts.length) return false
+    const canvas = { ...deps.current.getCanvas(), pointerId: pointerRef.current, lastTargetId: lastTargetId.current, lastEdit: lastEditRef.current || undefined }
+    const editable = parts.every(part => {
+      const plan = fastPlanFromRequest(part, buildContext(part, canvas))
+      return Boolean(plan && (plan.nativeShape || plan.action === 'command' || (plan.target && (plan.action === 'edit' || plan.action === 'remove'))))
+    })
+    if (!editable) return false
+    apply(text)
+    return true
+  }, [apply])
+
   const undo = useCallback(
-    (id: string) => {
-      const before = snapshots.current.get(id)
-      if (!before) return
+    async (id: string, checkpoint?: CanvasEditCheckpoint) => {
+      await applyQueue.current
+      if (checkpoint?.fileId && checkpoint.fileId !== deps.current.getCanvas().fileId) return false
+      const saved = checkpoint ? await loadCanvasCheckpoint(checkpoint).catch(() => undefined) : undefined
+      if (checkpoint?.fileId && checkpoint.fileId !== deps.current.getCanvas().fileId) return false
+      const before = saved ? restoreCanvasEdit(saved) : snapshots.current.get(id)
+      if (!before) return false
       snapshots.current.delete(id)
       deps.current.persist(before)
-      patch(id, (d) => ({ ...d, status: 'undone' }))
+      setDecisions(current => current.map(d => d.id === id || checkpoint && d.checkpoint && d.checkpoint.fileId === checkpoint.fileId && d.checkpoint.createdAt >= checkpoint.createdAt ? { ...d, status: 'undone' } : d))
+      return true
     },
     [patch]
   )
@@ -627,13 +651,14 @@ export function useJev({
   const notePointer = useCallback(
     (nodeId: string | null) => {
       if (!picking) return
-      if (lockedRef.current) return
+      lockedRef.current = false
+      setLocked(false)
       let next = nodeId
       if (nodeId) {
         const nodes = deps.current.getCanvas().nodes
         const byId = new Map(nodes.map((node) => [node.id, node]))
         const node = byId.get(nodeId)
-        next = node ? componentOf(node, byId).id : null
+        next = node?.id || null
       }
       if (next === pointerRef.current) return
       pointerRef.current = next
@@ -685,7 +710,7 @@ export function useJev({
         const nodes = deps.current.getCanvas().nodes
         const byId = new Map(nodes.map((node) => [node.id, node]))
         const node = byId.get(selected[selected.length - 1])
-        const nextId = node ? componentOf(node, byId).id : null
+        const nextId = node?.id || null
         pointerRef.current = nextId
         setPointerId(nextId)
       } else {
@@ -693,6 +718,8 @@ export function useJev({
         setPointerId(null)
       }
     } else {
+      lockedRef.current = false
+      setLocked(false)
       deps.current.onOpenSidebar?.()
     }
   }, [])
@@ -703,10 +730,8 @@ export function useJev({
 
   /** Keep Jev's target in sync with canvas selection (any select / multi-select / edit). */
   const syncSelection = useCallback((ids: string[]) => {
-    if (picking && !lockedRef.current) {
-      // While freely hovering in pick mode, don't override live hover.
-      if (!ids.length) return
-    }
+    // Hover selection is output from pointer mode, never an instruction to lock it.
+    if (picking) return
     if (!ids.length) {
       if (!picking) {
         pointerRef.current = null
@@ -719,7 +744,7 @@ export function useJev({
     const nodes = deps.current.getCanvas().nodes
     const byId = new Map(nodes.map((node) => [node.id, node]))
     const node = byId.get(ids[ids.length - 1])
-    const next = node ? componentOf(node, byId).id : null
+    const next = node?.id || null
     if (next === pointerRef.current && lockedRef.current) return
     pointerRef.current = next
     setPointerId(next)
@@ -755,7 +780,7 @@ export function useJev({
       setDraftRef.current = setDraft
       onPartialRef.current = (partial) => {
         setDraft(partial)
-        preview(partial)
+        // Dictation drafts must not mutate the canvas before the final utterance.
       }
       onFinalRef.current = (text) => {
         setDraft(text)
@@ -780,10 +805,6 @@ export function useJev({
     else void voice.start()
   }, [on, setOn, voice])
 
-  const { active: micActive, stop: stopMic } = voice
-  useEffect(() => {
-    if (!on && micActive) stopMic()
-  }, [on, micActive, stopMic])
 
   useEffect(
     () => () => {
@@ -799,6 +820,7 @@ export function useJev({
     return node ? describeNode(node, nodes) : null
   })()
 
+  const whenIdle = useCallback(() => applyQueue.current, [])
   const current = decisions.find((item) => item.id === liveId) || decisions.find((item) => item.status === 'deciding') || null
 
   return {
@@ -808,6 +830,8 @@ export function useJev({
     saveKey,
     preview,
     apply,
+    tryQuickEdit,
+    whenIdle,
     undo,
     bindDraft,
     bindVoiceHandlers,

@@ -1,0 +1,50 @@
+import {publishRulerGuides} from './rulerGuideStore'
+import {useEffect,useLayoutEffect,useRef,useState,type PointerEvent as ReactPointerEvent} from 'react'
+import type {Camera} from '../shared/types'
+type Guide={id:string;axis:'x'|'y';value:number}
+function rulersPref(){try{return JSON.parse(localStorage.getItem('scobe:canvas-view')||'{}').rulers!==false}catch{return true}}
+/** The view preference applies in both design and development modes. */
+function enabled(){return rulersPref()}
+export function rulerTicks(origin:number,zoom:number,start:number,end:number){
+ const target=70/zoom,power=10**Math.floor(Math.log10(target)),step=[1,2,5,10].find(n=>n*power>=target)!*power,minor=step/5
+ const ticks:Array<{position:number;value:number;major:boolean}>=[]
+ for(let i=Math.ceil((start-origin)/zoom/minor);i*minor<=(end-origin)/zoom&&ticks.length<2000;i++){const value=i*minor;ticks.push({position:origin+value*zoom,value:Math.abs(value)<1e-8?0:value,major:i%5===0})}
+ return ticks
+}
+export function CanvasRulers({camera,fileId,pageId}:{camera:Camera;fileId:string;pageId:string}){
+ const root=useRef<HTMLDivElement>(null),cam=useRef(camera);cam.current=camera
+ const [dragState,setDragState]=useState<{id:string;snapped:boolean}|null>(null)
+ const [panelOpen,setPanelOpen]=useState(false)
+ const [on,setOn]=useState(enabled),[box,setBox]=useState({left:60,right:0,width:0,height:0}),[guides,setGuides]=useState<Guide[]>([]),[selected,setSelected]=useState<string|null>(null),[dragLabel,setDragLabel]=useState<{axis:'x'|'y';value:number}|null>(null)
+ const storage='scobe:ruler-guides:'+fileId+':'+pageId,guidesRef=useRef(guides);guidesRef.current=guides
+ useEffect(()=>{try{const saved=JSON.parse(localStorage.getItem(storage)||'[]');setGuides(Array.isArray(saved)?saved.filter(g=>g&&typeof g.id==='string'&&['x','y'].includes(g.axis)&&Number.isFinite(g.value)):[])}catch{setGuides([])}setSelected(null);setPanelOpen(false)},[storage])
+ const save=(next:Guide[])=>{guidesRef.current=next;setGuides(next);localStorage.setItem(storage,JSON.stringify(next))}
+ useEffect(()=>{publishRulerGuides({storage,guides,selected,open:panelOpen})},[storage,guides,selected,panelOpen])
+ useEffect(()=>{const command=(event:Event)=>{
+  const c=(event as CustomEvent).detail;if(c.storage!==storage)return
+  if(c.kind==='close'){setPanelOpen(false);setSelected(null);return}
+  if(c.kind==='clear'){save([]);setSelected(null);return}
+  if(c.kind==='add'){const axis=c.axis==='x'?'x':'y',canvas=root.current?.parentElement,r=canvas?.getBoundingClientRect(),camera=cam.current;const center=axis==='x'?box.left+20+(box.width-20)/2:(r?.height||600)/2;const value=Math.round((center-(axis==='x'?camera.x:camera.y))/camera.zoom),id=crypto.randomUUID();save([...guidesRef.current,{id,axis,value}]);setSelected(id);return}
+  if(c.kind==='edit'&&Number.isFinite(c.value))save(guidesRef.current.map(g=>g.id===c.id?{...g,value:c.value}:g))
+  if(c.kind==='remove'){save(guidesRef.current.filter(g=>g.id!==c.id));setSelected(null)}
+  if(c.kind==='select')setSelected(c.id)
+ };window.addEventListener('scobe:ruler-guide-command',command);return()=>window.removeEventListener('scobe:ruler-guide-command',command)},[storage,box.left,box.width])
+ const openPanel=()=>{setPanelOpen(true);window.dispatchEvent(new Event('scobe:ruler-panel-open'))}
+ useEffect(()=>{const update=()=>setOn(enabled());const key=(e:KeyboardEvent)=>{if((e.target as HTMLElement)?.closest('input,textarea,select,[contenteditable=true]'))return;if(e.shiftKey&&!e.ctrlKey&&!e.metaKey&&e.code==='KeyR'){e.preventDefault();e.stopImmediatePropagation();let flags;try{flags=JSON.parse(localStorage.getItem('scobe:canvas-view')||'{}')}catch{flags={}}flags.rulers=!rulersPref();localStorage.setItem('scobe:canvas-view',JSON.stringify(flags));window.dispatchEvent(new Event('scobe:canvas-view-settings'))}else if((e.key==='Delete'||e.key==='Backspace')&&root.current?.contains(document.activeElement)){e.preventDefault();e.stopImmediatePropagation();const next=guidesRef.current.filter(g=>g.id!==selected);setGuides(next);localStorage.setItem(storage,JSON.stringify(next));setSelected(null)}};window.addEventListener('scobe:canvas-view-settings',update);window.addEventListener('scobe:dev-mode',update);window.addEventListener('keydown',key,true);return()=>{window.removeEventListener('scobe:canvas-view-settings',update);window.removeEventListener('scobe:dev-mode',update);window.removeEventListener('keydown',key,true)}},[selected,storage])
+ useLayoutEffect(()=>{const canvas=root.current?.parentElement;if(!canvas)return;const rail=document.querySelector('.leftbar-rail'),panel=document.querySelector('.leftbar-panel'),rightbar=document.querySelector('.rightbar');const update=()=>{const r=canvas.getBoundingClientRect(),p=panel?.getBoundingClientRect(),right=rightbar?.getBoundingClientRect();const edge=p&&p.width>2&&!panel?.classList.contains('is-collapsed')?p.right:rail?.getBoundingClientRect().right||r.left;const left=Math.max(0,edge-r.left),inset=right&&right.width>2?Math.max(0,r.right-right.left):0;setBox({left,right:inset,width:Math.max(0,r.width-left-inset),height:r.height})};update();const observer=new ResizeObserver(update);for(const el of[canvas,rail,panel,rightbar])if(el)observer.observe(el);window.addEventListener('resize',update);return()=>{observer.disconnect();window.removeEventListener('resize',update)}},[])
+ const begin=(e:ReactPointerEvent,axis:'x'|'y',existing?:Guide)=>{if(e.button!==0)return;e.preventDefault();e.stopPropagation();const canvas=root.current!.parentElement!,rect=canvas.getBoundingClientRect(),id=existing?.id||crypto.randomUUID(),before=guidesRef.current;let next=before
+ const targets=Array.from(canvas.querySelectorAll<HTMLElement>('[data-node-id]')).filter(el=>el.getClientRects().length&&getComputedStyle(el).visibility!=='hidden').flatMap(el=>{const bounds=el.getBoundingClientRect();if(bounds.width===0&&bounds.height===0)return[];return(axis==='x'?[bounds.left-rect.left,bounds.right-rect.left]:[bounds.top-rect.top,bounds.bottom-rect.top]).map(position=>(position-(axis==='x'?cam.current.x:cam.current.y))/cam.current.zoom)})
+ const value=(event:PointerEvent)=>{const raw=(axis==='x'?event.clientX-rect.left-cam.current.x:event.clientY-rect.top-cam.current.y)/cam.current.zoom;let nearest=raw,distance=6/cam.current.zoom,snapped=false;if(!event.altKey)for(const edge of targets){const delta=Math.abs(edge-raw);if(delta<=distance){nearest=edge;distance=delta;snapped=true}}setDragState({id,snapped});return Math.round(nearest*100)/100}
+ setDragState({id,snapped:false})
+ const move=(event:PointerEvent)=>{const guide={id,axis,value:value(event)};next=[...before.filter(g=>g.id!==id),guide];setGuides(next);setDragLabel(guide)}
+ const finish=(event:PointerEvent)=>{const outside=event.clientX<rect.left+box.left+20||event.clientX>rect.right-box.right||event.clientY<rect.top+20||event.clientY>rect.bottom;save(outside?next.filter(g=>g.id!==id):next);setDragLabel(null);setDragState(null);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',finish);window.removeEventListener('pointercancel',cancel);window.removeEventListener('keydown',escape)}
+ const cancel=()=>{setGuides(before);setDragLabel(null);setDragState(null);window.removeEventListener('pointermove',move);window.removeEventListener('pointerup',finish);window.removeEventListener('pointercancel',cancel);window.removeEventListener('keydown',escape)}
+ const escape=(event:KeyboardEvent)=>{if(event.key==='Escape')cancel()};setSelected(id);openPanel();root.current?.focus();window.addEventListener('pointermove',move);window.addEventListener('pointerup',finish);window.addEventListener('pointercancel',cancel);window.addEventListener('keydown',escape)}
+ const xTicks=rulerTicks(camera.x-box.left,camera.zoom,20,box.width),yTicks=rulerTicks(camera.y,camera.zoom,20,box.height)
+ return <div className="canvas-rulers" ref={root} tabIndex={-1} style={{left:box.left,right:box.right,display:on?'block':'none'}} aria-label="Canvas rulers">
+ <svg className="canvas-ruler-top" width="100%" height="20" onPointerDown={e=>begin(e,'y')} aria-label="Horizontal ruler — drag to create a horizontal guide"><rect width="100%" height="20" className="canvas-ruler-surface"/>{xTicks.map((tick,i)=><g key={i}><path d={`M${tick.position} ${tick.major?14:17}v${tick.major?6:3}`}/>{tick.major&&<text x={tick.position+3} y="10">{Number(tick.value.toPrecision(8))}</text>}</g>)}</svg>
+ <svg className="canvas-ruler-left" width="20" height="100%" onPointerDown={e=>begin(e,'x')} aria-label="Vertical ruler — drag to create a vertical guide"><rect width="20" height="100%" className="canvas-ruler-surface"/>{yTicks.map((tick,i)=><g key={i}><path d={`M${tick.major?14:17} ${tick.position}h${tick.major?6:3}`}/>{tick.major&&<text transform={`translate(10 ${tick.position-3}) rotate(-90)`}>{Number(tick.value.toPrecision(8))}</text>}</g>)}</svg>
+ <button type="button" className="canvas-ruler-corner" aria-label="Open page ruler guides" title="Page Ruler Guides" onPointerDown={e=>e.stopPropagation()} onClick={e=>{e.stopPropagation();openPanel()}}/>{guides.map(guide=>{const position=(guide.axis==='x'?camera.x-box.left:camera.y)+guide.value*camera.zoom;if(position<20||position>(guide.axis==='x'?box.width:box.height))return null;return <button key={guide.id} type="button" className={'canvas-ruler-guide is-'+guide.axis+(selected===guide.id?' is-selected':'')+(dragState?.id===guide.id?' is-dragging':'')+(dragState?.id===guide.id&&dragState.snapped?' is-snapped':'')} style={guide.axis==='x'?{left:position}:{top:position}} aria-label={(guide.axis==='x'?'Vertical':'Horizontal')+' guide '+guide.value} title="Drag to move · double-click to remove" onPointerDown={e=>begin(e,guide.axis,guide)} onDoubleClick={e=>{e.stopPropagation();save(guidesRef.current.filter(g=>g.id!==guide.id))}}/>})}
+ {dragLabel&&<span className={'canvas-ruler-value is-'+dragLabel.axis} style={dragLabel.axis==='x'?{left:camera.x-box.left+dragLabel.value*camera.zoom+3,top:1}:{left:21,top:camera.y+dragLabel.value*camera.zoom+3}}>{dragLabel.value}</span>}
+ </div>
+}

@@ -1,0 +1,113 @@
+import assert from 'node:assert/strict'
+import { createRequire } from 'node:module'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { test } from 'node:test'
+
+const require = createRequire(import.meta.url)
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
+const { build } = require('esbuild')
+
+function pending() {
+  let resolve, reject
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no })
+  return { promise, resolve, reject }
+}
+
+test('preview reaches the canvas before the repository download and survives an archive failure', async () => {
+  const compiled = await build({
+    stdin: {
+      contents: "export * from './src/renderer/repositoryDesignSystem'; export * from './src/shared/repositoryComponents'",
+      resolveDir: root, loader: 'ts'
+    },
+    bundle: true, format: 'cjs', platform: 'node', write: false,
+    plugins: [{
+      name: 'stub-storage',
+      setup(api) {
+        api.onResolve({ filter: /^\.\/(designSystems|styleStore|variableStore)$/ }, (args) => ({ path: args.path, namespace: 'storage' }))
+        api.onLoad({ filter: /.*/, namespace: 'storage' }, () => ({
+          loader: 'js',
+          contents: `
+            export const readSystemMeta = () => ({});
+            export const readVariables = () => ({version: 1, collections: [], variables: []});
+            export const readFileStyles = () => [];
+            export const markImportedSystem = () => {};
+            export const selectSystem = () => {};
+            export const writeVariables = () => {};
+            export const writeFileStyles = () => {};
+          `
+        }))
+      }
+    }]
+  })
+  const module = { exports: {} }
+  new Function('module', 'exports', 'require', compiled.outputFiles[0].text)(module, module.exports, require)
+  const { importRepositoryProgressively, refreshRepositoryComponents } = module.exports
+  const archive = pending()
+  const capture = pending()
+  const events = []
+  const statuses = []
+  const app = new EventTarget()
+  app.setInterval = (...args) => setInterval(...args).unref()
+  app.clearInterval = clearInterval
+  const component = (name) => ({
+    key: name, name, tree: { kind: 'frame', tag: 'div', name, width: 200, height: 40, x: 0, y: 0 }
+  })
+  let publishFirst
+  app.vanta = {
+    importDesignSystemGithub: () => archive.promise,
+    captureRepositoryPreview: (_url, first) => {
+      publishFirst = first
+      return capture.promise
+    }
+  }
+  app.addEventListener('scobe:design-system-components', (event) => events.push(event.detail))
+  app.addEventListener('scobe:repository-import-status', (event) => statuses.push(event.detail.text))
+
+  const originalWindow = globalThis.window
+  globalThis.window = app
+  try {
+    let openedCanvas = false
+    const completion = importRepositoryProgressively('fixture', 'page1', { provider: 'github', repo: 'jesbishop/scobe' },
+      undefined, () => { openedCanvas = true })
+    assert.equal(openedCanvas, true)
+    assert.equal(events.length, 0, 'canvas opens before capture has returned anything')
+    publishFirst([component('Toolbar')])
+    assert.equal(events[0].partial, true)
+    assert.equal(events[0].nodes.filter(n => n.componentDefinition).length, 0, 'category frames arrive before components')
+    await new Promise(resolve => setTimeout(resolve, 110))
+    const firstBuilt = events.find(e => e.nodes.some(n => n.componentDefinition))
+    assert.equal(firstBuilt.nodes.find(n => n.componentDefinition).name, 'Toolbar')
+
+    capture.resolve([component('Toolbar'), component('Sidebar')])
+    await new Promise(resolve => setTimeout(resolve, 150))
+    const finished = events.find(e => !e.partial)
+    assert.ok(finished)
+    assert.equal(finished.nodes.filter(n => n.componentDefinition).length, 2)
+    const refreshed = refreshRepositoryComponents(firstBuilt.nodes, finished.nodes, finished.systemId)
+    assert.equal(refreshed.find(n => n.name === 'Toolbar' && n.componentDefinition).componentDefinition.id, firstBuilt.nodes.find(n => n.componentDefinition).componentDefinition.id)
+
+    archive.reject(new Error('The archive timed out'))
+    await completion
+    assert.match(statuses.at(-1), /Captured components were kept.*timed out/)
+    let foundations = 0
+    app.addEventListener('scobe:repository-foundations', () => foundations++)
+    app.vanta.importDesignSystemGithub = async () => ({
+      name: 'Example', target: 'github:example/app@main', files: [
+        { path: 'styles.css', content: ':root { --color-primary: #123456; }' }
+      ]
+    })
+    app.vanta.captureRepositoryPreview = async (_url, _first, repository) => {
+      assert.equal(repository.repo, 'example/app')
+      return [component('Built application')]
+    }
+    await importRepositoryProgressively('fixture-2', 'page1', { provider: 'github', repo: 'example/app' },
+      undefined, () => {})
+    assert.ok(foundations >= 2, 'foundations publish at start and after repository styles arrive')
+    assert.match(statuses.at(-1), /Imported 1 components/)
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window
+    else globalThis.window = originalWindow
+  }
+})
+

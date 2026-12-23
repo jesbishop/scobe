@@ -1,8 +1,32 @@
-import { useMemo, useState } from 'react'
-import { CheckIcon, FilterListIcon, MoreHorizIcon, SearchIcon } from './lucideIcons'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Check } from 'lucide-react'
+import { CheckIcon, MoreHorizIcon, SearchIcon } from './lucideIcons'
 import type { DesignNode, DesignPage } from '../shared/types'
 import { formatCommentTime, getCommentPerson } from '../shared/comments'
-import { CommentRichText } from './CommentOverlays'
+import { CommentAvatar, CommentRichText } from './CommentOverlays'
+import { useAccountProfile } from './accountProfile'
+
+function readShowComments(): boolean {
+  try {
+    const flags = JSON.parse(localStorage.getItem('scobe:canvas-view') || '{}') as Record<string, boolean>
+    return flags.comments !== false
+  } catch {
+    return true
+  }
+}
+
+function writeShowComments(on: boolean) {
+  let flags: Record<string, boolean> = {}
+  try {
+    flags = JSON.parse(localStorage.getItem('scobe:canvas-view') || '{}')
+  } catch {
+    flags = {}
+  }
+  flags.comments = on
+  localStorage.setItem('scobe:canvas-view', JSON.stringify(flags))
+  document.documentElement.dataset.viewComments = String(on)
+  window.dispatchEvent(new Event('scobe:canvas-view-settings'))
+}
 
 export function CommentsPanel({
   comments,
@@ -26,7 +50,35 @@ export function CommentsPanel({
   onResolve: (id: string) => void
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
+  const [showComments, setShowComments] = useState(readShowComments)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  useAccountProfile()
   const pageName = (id?: string) => pages.find((page) => page.id === id)?.name || 'Page 1'
+
+  useEffect(() => {
+    const sync = () => setShowComments(readShowComments())
+    window.addEventListener('scobe:canvas-view-settings', sync)
+    return () => window.removeEventListener('scobe:canvas-view-settings', sync)
+  }, [])
+
+  useEffect(() => {
+    if (!menuOpen) return
+    const close = (event: PointerEvent) => {
+      const target = event.target as Node
+      if (menuRef.current?.contains(target) || triggerRef.current?.contains(target)) return
+      setMenuOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenuOpen(false)
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [menuOpen])
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -47,6 +99,12 @@ export function CommentsPanel({
       .sort((a, b) => (b.messages?.[0]?.createdAt || 0) - (a.messages?.[0]?.createdAt || 0))
   }, [comments, pages, query, showResolved])
 
+  const toggleComments = () => {
+    const next = !showComments
+    setShowComments(next)
+    writeShowComments(next)
+  }
+
   return (
     <div className="comments-panel">
       <div className="comments-panel-head">
@@ -58,26 +116,40 @@ export function CommentsPanel({
           <input value={query} onChange={(event) => onQuery(event.target.value)} placeholder="Search" />
         </div>
         <button
+          ref={triggerRef}
           type="button"
-          className={showResolved ? 'is-on' : ''}
-          title={showResolved ? 'Hide resolved' : 'Show resolved'}
-          onClick={onToggleResolved}
+          title="Comment options"
+          aria-label="Comment options"
+          aria-expanded={menuOpen}
+          onClick={() => setMenuOpen((open) => !open)}
         >
-          <FilterListIcon sx={{ fontSize: 18 }} />
-        </button>
-        <button type="button" title="More" onClick={() => setMenuOpen((open) => !open)}>
           <MoreHorizIcon sx={{ fontSize: 18 }} />
         </button>
         {menuOpen && (
-          <div className="comments-panel-menu">
+          <div ref={menuRef} className="comments-panel-menu" role="menu">
             <button
               type="button"
+              role="menuitemcheckbox"
+              aria-checked={showResolved}
+              className={showResolved ? 'is-on' : undefined}
               onClick={() => {
                 onToggleResolved()
-                setMenuOpen(false)
               }}
             >
-              {showResolved ? 'Hide resolved' : 'Show resolved'}
+              <span className="comments-panel-menu-check">{showResolved && <Check size={13} />}</span>
+              <span>Show resolved</span>
+            </button>
+            <button
+              type="button"
+              role="menuitemcheckbox"
+              aria-checked={showComments}
+              className={showComments ? 'is-on' : undefined}
+              onClick={() => {
+                toggleComments()
+              }}
+            >
+              <span className="comments-panel-menu-check">{showComments && <Check size={13} />}</span>
+              <span>Show comments</span>
             </button>
           </div>
         )}
@@ -95,9 +167,7 @@ export function CommentsPanel({
               onClick={() => onSelect(node.id)}
             >
               <div className="comments-item-top">
-                <span className="comment-person-avatar" style={{ background: author.color }}>
-                  {author.initial}
-                </span>
+                <CommentAvatar person={author} />
                 <div className="comments-item-meta">
                   <div className="comments-item-line">
                     <strong>

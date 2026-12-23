@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react'
-import type { DesignNode } from '../shared/types'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import type { DesignNode, DesignPage } from '../shared/types'
 import { isAutoLayout } from '../shared/layoutEngine'
 
 export type ContextMenuState = {
@@ -16,6 +17,8 @@ type Props = {
   selectedNodes: DesignNode[]
   canPaste: boolean
   canPasteStyles: boolean
+  pages?: DesignPage[]
+  activePageId?: string
   onClose: () => void
   onSelectLayer: (id: string) => void
   onSelectParent: () => void
@@ -31,22 +34,41 @@ type Props = {
   onDuplicate: () => void
   onCopyStyles: () => void
   onPasteStyles: () => void
+  onCreateComponent: () => void
   onFrameSelection: () => void
   onWrapFlex: () => void
   onRemoveFlex: () => void
   onDelete: () => void
+  onMoveToPage?: (pageId: string) => void
+  onBringToFront?: () => void
+  onSendToBack?: () => void
+  onGroup?: () => void
+  onUngroup?: () => void
+  onDetachInstance?: () => void
+  onGoToMainComponent?: () => void
+  onToggleVisible?: () => void
+  onToggleLock?: () => void
+  onFlipHorizontal?: () => void
+  onFlipVertical?: () => void
+  onUseAsMask?: () => void
+  onFlatten?: () => void
+  onOutlineStroke?: () => void
+  onCombineAsVariants?: () => void
+  onAddVariant?: () => void
+  onSetThumbnail?: () => void
 }
 
-function shortcutLabel(keys: string) {
-  return keys
-}
+type Sub = 'copy-as' | 'layer' | 'page' | null
 
+/** Figma's canvas context menu: dark, compact, same order and shortcuts. */
 export function CanvasContextMenu({
   menu,
   selectedIds,
   selectedNodes,
   canPaste,
   canPasteStyles,
+  pages = [],
+  activePageId,
   onClose,
   onSelectLayer,
   onSelectParent,
@@ -60,28 +82,48 @@ export function CanvasContextMenu({
   onPasteOnTop,
   onPasteReplace,
   onDuplicate,
+  onDelete,
   onCopyStyles,
   onPasteStyles,
+  onCreateComponent,
   onFrameSelection,
   onWrapFlex,
   onRemoveFlex,
-  onDelete
+  onMoveToPage,
+  onBringToFront,
+  onSendToBack,
+  onGroup,
+  onUngroup,
+  onDetachInstance,
+  onGoToMainComponent,
+  onToggleVisible,
+  onToggleLock,
+  onFlipHorizontal,
+  onFlipVertical,
+  onUseAsMask,
+  onFlatten,
+  onOutlineStroke,
+  onCombineAsVariants,
+  onAddVariant,
+  onSetThumbnail
 }: Props) {
   const root = useRef<HTMLDivElement>(null)
-  const [layerOpen, setLayerOpen] = useState(false)
-  const [copyAsOpen, setCopyAsOpen] = useState(false)
+  const [sub, setSub] = useState<Sub>(null)
   const hasSelection = selectedIds.length > 0
   const primary = selectedNodes[selectedNodes.length - 1] || null
   const hasParent = Boolean(primary?.parentId)
-  const canSelectChildren =
-    selectedNodes.length === 1 &&
-    (primary?.type === 'frame' || primary?.type === 'section')
+  const canSelectChildren = selectedNodes.length === 1 && (primary?.type === 'frame' || primary?.type === 'section')
   const allFlex = selectedNodes.length > 0 && selectedNodes.every((node) => isAutoLayout(node))
-  const singleFrameNoFlex =
-    selectedNodes.length === 1 && primary?.type === 'frame' && !isAutoLayout(primary)
-  void singleFrameNoFlex
-  const copyLabel =
-    selectedIds.length > 1 ? `Copy ${selectedIds.length} elements` : 'Copy'
+  const isInstance = selectedNodes.some((node) => node.componentInstance)
+  const isMainComponent = selectedNodes.length > 0 && selectedNodes.every((node) => node.componentDefinition && !node.componentInstance)
+  const canUngroup = selectedNodes.length === 1 && (primary?.type === 'frame' || primary?.type === 'section')
+  const allHidden = selectedNodes.length > 0 && selectedNodes.every((node) => node.visible === false)
+  const allLocked = selectedNodes.length > 0 && selectedNodes.every((node) => node.locked)
+  const otherPages = pages.filter((page) => page.id !== activePageId)
+  const allMasks = selectedNodes.length > 0 && selectedNodes.every((node) => node.isMask)
+  const hasStroke = selectedNodes.some((node) => (node.strokeWidth || 0) > 0)
+  const isComponentSet = selectedNodes.length === 1 && Boolean(primary?.componentSet)
+  const canCombine = selectedNodes.length > 1 && isMainComponent && !selectedNodes.some((node) => node.componentSet)
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -109,159 +151,140 @@ export function CanvasContextMenu({
     if (top + rect.height > window.innerHeight - pad) top = Math.max(pad, window.innerHeight - rect.height - pad)
     el.style.left = `${left}px`
     el.style.top = `${top}px`
-  }, [menu.x, menu.y, layerOpen, copyAsOpen])
+  }, [menu.x, menu.y])
 
-  const run = (action: () => void) => () => {
-    action()
+  const run = (action?: () => void) => () => {
+    action?.()
     onClose()
   }
 
-  return (
-    <div
-      ref={root}
-      className="ctx-menu"
-      style={{ left: menu.x, top: menu.y }}
-      onContextMenu={(event) => event.preventDefault()}
+  const item = (label: ReactNode, action: (() => void) | undefined, keys?: string, enabled = true) => (
+    <button
+      type="button"
+      className={`ctx-item${enabled && action ? '' : ' is-disabled'}`}
+      disabled={!enabled || !action}
+      onMouseEnter={() => setSub(null)}
+      onClick={run(action)}
     >
+      <span>{label}</span>
+      {keys ? <kbd>{keys}</kbd> : null}
+    </button>
+  )
+
+  const submenu = (id: Exclude<Sub, null>, label: string, enabled: boolean, children: ReactNode) => (
+    <div
+      className={`ctx-item has-sub${enabled ? '' : ' is-disabled'}${sub === id ? ' is-open' : ''}`}
+      onMouseEnter={() => enabled && setSub(id)}
+    >
+      <span>{label}</span>
+      <em className="ctx-chevron" aria-hidden="true">
+        <svg width="8" height="8" viewBox="0 0 8 8" fill="none">
+          <path d="M3 1.5 5.5 4 3 6.5" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      </em>
+      {sub === id && enabled && <div className="ctx-submenu">{children}</div>}
+    </div>
+  )
+
+  return createPortal(
+    <div ref={root} className="ctx-menu is-figma" style={{ left: menu.x, top: menu.y }} onContextMenu={(event) => event.preventDefault()}>
       <div className="ctx-section">
-        <div
-          className={`ctx-item has-sub${menu.layers.length ? '' : ' is-disabled'}`}
-          onMouseEnter={() => menu.layers.length && setLayerOpen(true)}
-          onMouseLeave={() => setLayerOpen(false)}
-        >
-          <span>Select layer…</span>
-          <em className="ctx-chevron">›</em>
-          {layerOpen && menu.layers.length > 0 && (
-            <div className="ctx-submenu">
-              {[...menu.layers].reverse().map((layer) => (
-                <button key={layer.id} type="button" className="ctx-item" onClick={run(() => onSelectLayer(layer.id))}>
-                  <span>{layer.name || layer.type}</span>
-                  <em className="ctx-muted">{layer.type}</em>
-                </button>
-              ))}
-            </div>
+        {item(selectedIds.length > 1 ? `Copy ${selectedIds.length} layers` : 'Copy', hasSelection ? onCopy : undefined, 'Ctrl+C')}
+        {item('Duplicate', hasSelection ? onDuplicate : undefined, 'Ctrl+D')}
+        {item('Paste here', canPaste ? onPaste : undefined, 'Ctrl+V')}
+        {item('Paste to replace', canPaste && hasSelection ? onPasteReplace : undefined, 'Ctrl+Shift+R')}
+        {submenu(
+          'copy-as',
+          'Copy/Paste as',
+          true,
+          <>
+            {item('Copy as PNG', hasSelection ? onCopyAsPng : undefined, 'Ctrl+Shift+C')}
+            {item('Copy as Tailwind', hasSelection ? onCopyAsTailwind : undefined, 'Alt+T')}
+            {item('Copy as React', hasSelection ? onCopyAsReact : undefined, 'Alt+R')}
+            <div className="ctx-divider" role="separator" />
+            {item('Copy link', onCopyLink, 'Ctrl+L')}
+            <div className="ctx-divider" role="separator" />
+            {item('Copy properties', hasSelection ? onCopyStyles : undefined, 'Ctrl+Alt+C')}
+            {item('Paste properties', canPasteStyles && hasSelection ? onPasteStyles : undefined, 'Ctrl+Alt+V')}
+            {item('Paste on top', canPaste ? onPasteOnTop : undefined, 'Ctrl+Shift+V')}
+          </>
+        )}
+      </div>
+
+      <div className="ctx-section">
+        {submenu(
+          'layer',
+          'Select layer',
+          menu.layers.length > 0 || hasParent || canSelectChildren,
+          <>
+            {item('Select parent', hasParent ? onSelectParent : undefined, 'Esc')}
+            {item('Select children', canSelectChildren ? onSelectChildren : undefined, 'Enter')}
+            {menu.layers.length > 0 && <div className="ctx-divider" role="separator" />}
+            {[...menu.layers].reverse().map((layer) => (
+              <button key={layer.id} type="button" className="ctx-item" onMouseEnter={() => undefined} onClick={run(() => onSelectLayer(layer.id))}>
+                <span>{layer.name || layer.type}</span>
+              </button>
+            ))}
+          </>
+        )}
+        {hasSelection &&
+          submenu(
+            'page',
+            'Move to page',
+            otherPages.length > 0 && Boolean(onMoveToPage),
+            otherPages.map((page) => (
+              <button key={page.id} type="button" className="ctx-item" onClick={run(() => onMoveToPage?.(page.id))}>
+                <span>{page.name}</span>
+              </button>
+            ))
           )}
-        </div>
-        <button
-          type="button"
-          className={`ctx-item${!hasParent ? ' is-disabled' : ''}`}
-          disabled={!hasParent}
-          onClick={run(onSelectParent)}
-        >
-          <span>Select parent</span>
-          <kbd>{shortcutLabel('Esc')}</kbd>
-        </button>
-        <button
-          type="button"
-          className={`ctx-item${!canSelectChildren ? ' is-disabled' : ''}`}
-          disabled={!canSelectChildren}
-          onClick={run(onSelectChildren)}
-        >
-          <span>Select children</span>
-          <kbd>Enter</kbd>
-        </button>
-      </div>
-
-      <div className="ctx-section">
-        <button type="button" className={`ctx-item${!hasSelection ? ' is-disabled' : ''}`} disabled={!hasSelection} onClick={run(onCopy)}>
-          <span>{copyLabel}</span>
-          <kbd>Ctrl + C</kbd>
-        </button>
-        <button type="button" className={`ctx-item${!hasSelection ? ' is-disabled' : ''}`} disabled={!hasSelection} onClick={run(onCopyLink)}>
-          <span>Copy link</span>
-          <kbd>Ctrl + L</kbd>
-        </button>
-        <div
-          className={`ctx-item has-sub${!hasSelection ? ' is-disabled' : ''}`}
-          onMouseEnter={() => hasSelection && setCopyAsOpen(true)}
-          onMouseLeave={() => setCopyAsOpen(false)}
-        >
-          <span>Copy as…</span>
-          <em className="ctx-chevron">›</em>
-          {copyAsOpen && hasSelection && (
-            <div className="ctx-submenu">
-              <button type="button" className="ctx-item" onClick={run(onCopyAsPng)}>
-                <span>Copy as PNG</span>
-                <kbd>Ctrl + Shift + C</kbd>
-              </button>
-              <div className="ctx-divider" role="separator" />
-              <button type="button" className="ctx-item" onClick={run(onCopyAsTailwind)}>
-                <span>Copy as Tailwind</span>
-                <kbd>Alt + T</kbd>
-              </button>
-              <button type="button" className="ctx-item" onClick={run(onCopyAsReact)}>
-                <span>Copy as React CSS</span>
-                <kbd>Alt + R</kbd>
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      <div className="ctx-section">
-        <button type="button" className={`ctx-item${!canPaste ? ' is-disabled' : ''}`} disabled={!canPaste} onClick={run(onPaste)}>
-          <span>Paste</span>
-          <kbd>Ctrl + V</kbd>
-        </button>
-        <button type="button" className={`ctx-item${!canPaste ? ' is-disabled' : ''}`} disabled={!canPaste} onClick={run(onPasteOnTop)}>
-          <span>Paste on top</span>
-          <kbd>Ctrl + Shift + V</kbd>
-        </button>
-        <button
-          type="button"
-          className={`ctx-item${!canPaste || !hasSelection ? ' is-disabled' : ''}`}
-          disabled={!canPaste || !hasSelection}
-          onClick={run(onPasteReplace)}
-        >
-          <span>Paste to replace</span>
-          <kbd>Ctrl + Shift + R</kbd>
-        </button>
-        <button type="button" className={`ctx-item${!hasSelection ? ' is-disabled' : ''}`} disabled={!hasSelection} onClick={run(onDuplicate)}>
-          <span>Duplicate</span>
-          <kbd>Ctrl + D</kbd>
-        </button>
-      </div>
-
-      <div className="ctx-section">
-        <button type="button" className={`ctx-item${!hasSelection ? ' is-disabled' : ''}`} disabled={!hasSelection} onClick={run(onCopyStyles)}>
-          <span>Copy styles</span>
-          <kbd>Ctrl + Alt + C</kbd>
-        </button>
-        <button
-          type="button"
-          className={`ctx-item${!canPasteStyles || !hasSelection ? ' is-disabled' : ''}`}
-          disabled={!canPasteStyles || !hasSelection}
-          onClick={run(onPasteStyles)}
-        >
-          <span>Paste styles</span>
-          <kbd>Ctrl + Alt + V</kbd>
-        </button>
-      </div>
-
-      <div className="ctx-section">
-        <button type="button" className={`ctx-item${!hasSelection ? ' is-disabled' : ''}`} disabled={!hasSelection} onClick={run(onFrameSelection)}>
-          <span>Frame selection</span>
-          <kbd>Shift + F</kbd>
-        </button>
-        <button
-          type="button"
-          className={`ctx-item${!hasSelection ? ' is-disabled' : ''}`}
-          disabled={!hasSelection}
-          onClick={run(allFlex ? onRemoveFlex : onWrapFlex)}
-        >
-          <span>{allFlex ? 'Remove flex' : singleFrameNoFlex ? 'Add flex' : 'Wrap in flex'}</span>
-          <kbd>{allFlex ? 'Shift + Alt + A' : 'Shift + A'}</kbd>
-        </button>
+        {hasSelection && item('Bring to front', onBringToFront, ']')}
+        {hasSelection && item('Send to back', onSendToBack, '[')}
       </div>
 
       {hasSelection && (
         <div className="ctx-section">
-          <button type="button" className="ctx-item is-danger" onClick={run(onDelete)}>
-            <span>Delete</span>
-            <kbd>Del</kbd>
-          </button>
+          {item('Group selection', onGroup, 'Ctrl+G')}
+          {item('Frame selection', onFrameSelection, 'Ctrl+Alt+G')}
+          {canUngroup && item('Ungroup', onUngroup, 'Ctrl+Shift+G')}
         </div>
       )}
-    </div>
+
+      {hasSelection && (
+        <div className="ctx-section">
+          {allFlex ? item('Remove auto layout', onRemoveFlex, 'Shift+Alt+A') : item('Add auto layout', onWrapFlex, 'Shift+A')}
+          {!isMainComponent && !isComponentSet && item('Create component', onCreateComponent, 'Ctrl+Alt+K')}
+        </div>
+      )}
+
+      {hasSelection && (
+        <div className="ctx-section">
+          {item(allHidden ? 'Show' : 'Show/Hide', onToggleVisible, 'Ctrl+Shift+H')}
+          {item(allLocked ? 'Unlock' : 'Lock/Unlock', onToggleLock, 'Ctrl+Shift+L')}
+        </div>
+      )}
+
+      {hasSelection && (
+        <div className="ctx-section">
+          {item('Flatten', onFlatten, 'Ctrl+E')}
+          {item('Outline stroke', hasStroke ? onOutlineStroke : undefined, 'Ctrl+Alt+O')}
+          {item(allMasks ? 'Remove mask' : 'Use as mask', onUseAsMask, 'Ctrl+Alt+M')}
+        </div>
+      )}
+
+      {hasSelection && (
+        <div className="ctx-section">
+          {item('Flip horizontal', onFlipHorizontal, 'Shift+H')}
+          {item('Flip vertical', onFlipVertical, 'Shift+V')}
+        </div>
+      )}
+      {selectedNodes.length === 1 && primary?.type === 'frame' && <div className="ctx-section">{item(primary.isFileThumbnail ? 'Undo thumbnail' : 'Set as thumbnail', onSetThumbnail)}</div>}
+
+      {hasSelection && (
+        <div className="ctx-section">
+          {item('Delete', onDelete, 'Backspace')}
+        </div>
+      )}
+    </div>, document.body
   )
 }

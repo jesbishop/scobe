@@ -29,7 +29,7 @@ const SNAPSHOT_SOURCE = `
   root.style.cssText = 'all:initial;position:fixed;inset:0;z-index:2147483646;pointer-events:none;';
 
   const box = document.createElement('div');
-  box.style.cssText = 'position:fixed;display:none;border:1.5px solid #0d99ff;background:rgba(13,153,255,0.14);box-sizing:border-box;pointer-events:none;';
+  box.style.cssText = 'position:fixed;display:none;border:1.5px solid #304D7A;background:rgba(48, 77, 122,0.14);box-sizing:border-box;pointer-events:none;';
   root.appendChild(box);
 
   const label = document.createElement('div');
@@ -442,6 +442,15 @@ const SNAPSHOT_SOURCE = `
     const corners = radiusOf(style, rect);
     return {
       kind: 'frame',
+      sourceSelector: (() => {
+        const parts = []; let current = el;
+        while (current && current.nodeType === 1) {
+          const parent = current.parentElement;
+          parts.unshift(current.tagName.toLowerCase() + (parent ? ':nth-child(' + (Array.from(parent.children).indexOf(current) + 1) + ')' : ''));
+          current = parent;
+        }
+        return parts.join(' > ');
+      })(),
       tag: el.tagName.toLowerCase(),
       name: el.tagName.toLowerCase(),
       absX: rect.x,
@@ -493,6 +502,8 @@ const SNAPSHOT_SOURCE = `
         kind: 'frame',
         tag: 'border',
         name: 'border-' + side.side.toLowerCase(),
+        // Same page element as the host — Build can write border color back via this selector.
+        sourceSelector: node.sourceSelector,
         absX: box.x,
         absY: box.y,
         x: 0,
@@ -538,7 +549,9 @@ const SNAPSHOT_SOURCE = `
     return group;
   };
 
+  let captureExclusion = '';
   const buildOne = (el, depth) => {
+    if (captureExclusion && el.matches && el.matches(captureExclusion)) return null;
     if (count >= state.maxNodes || depth > MAX_DEPTH || skipEl(el)) return null;
     const style = window.getComputedStyle(el);
     if (!style || style.display === 'none' || style.visibility === 'hidden') return null;
@@ -650,6 +663,7 @@ const SNAPSHOT_SOURCE = `
         kind: 'text',
         tag: 'span',
         name: shown.slice(0, 64),
+        sourceSelector: node.sourceSelector,
         absX: box.x,
         absY: box.y,
         x: 0,
@@ -685,6 +699,7 @@ const SNAPSHOT_SOURCE = `
           kind: 'text',
           tag: 'span',
           name: piece.text.slice(0, 64),
+          sourceSelector: node.sourceSelector,
           absX: piece.x,
           absY: piece.y,
           x: 0,
@@ -1053,7 +1068,7 @@ const SNAPSHOT_SOURCE = `
   };
 
   /** \`full\` captures the whole page: more layers, a deeper scroll to load lazy content, full height. */
-  const capture = async (el, full) => {
+  const capture = async (el, full, alreadyRendered) => {
     if (!el || state.pending) return;
     const gen = ++state.generation;
     state.pending = true;
@@ -1064,21 +1079,48 @@ const SNAPSHOT_SOURCE = `
     try {
       box.style.display = 'none';
       label.style.display = 'none';
-      await prime(el, full ? 80 : 16);
+      if (!alreadyRendered) await prime(el, full ? 80 : 16);
       if (gen !== state.generation) return;
       hud.textContent = full ? 'Capturing page…' : 'Capturing…';
       const tree = buildOne(el, 0);
       if (!tree) throw new Error('Nothing visible to snapshot');
       if (full) {
         // body is often only viewport-tall (height: 100%) while the page overflows it.
+        // Width must match the live viewport exactly — using scrollWidth lets overflow
+        // sections inflate the design page wider than Live.
         const page = document.scrollingElement || document.documentElement;
         tree.height = Math.max(tree.height, page.scrollHeight - Math.max(0, tree.absY + window.scrollY));
-        tree.width = Math.max(tree.width, Math.min(page.scrollWidth, window.innerWidth));
+        tree.width = Math.round(window.innerWidth || tree.width);
         tree.name = (document.title || location.hostname || 'Page').slice(0, 80);
       }
       await resolveImages(gen);
       if (gen !== state.generation) return;
       tree.children = (tree.children || []).map(collapse);
+      state.autoDarkClip = null;
+      if (window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        let authoredDark = false;
+        for (let current = el; current; current = current.parentElement) {
+          const style = getComputedStyle(current);
+          const background = parseColor(style.backgroundColor);
+          if (style.colorScheme.split(' ').includes('dark') ||
+              (background && background.opacity >= 0.8 &&
+                (parseInt(background.hex.slice(1, 3), 16) * 0.2126 +
+                 parseInt(background.hex.slice(3, 5), 16) * 0.7152 +
+                 parseInt(background.hex.slice(5, 7), 16) * 0.0722) < 110)) {
+            authoredDark = true;
+            break;
+          }
+        }
+        if (!authoredDark) {
+          const x = tree.absX + window.scrollX;
+          const y = tree.absY + window.scrollY;
+          state.autoDarkClip = {
+            x: Math.max(0, x), y: Math.max(0, y),
+            width: Math.round(tree.width + Math.min(0, x)),
+            height: Math.round(tree.height + Math.min(0, y))
+          };
+        }
+      }
       finalize(tree, tree.absX, tree.absY);
       // Screenshot fallbacks are cropped from the live page, so the highlight must not be in them.
       root.style.display = 'none';
@@ -1199,7 +1241,7 @@ const SNAPSHOT_SOURCE = `
       if (state.result) {
         const tree = state.result;
         state.result = null;
-        return { status: 'ready', tree, cssWidth: window.innerWidth, cssHeight: window.innerHeight };
+        return { status: 'ready', tree, autoDarkClip: state.autoDarkClip, cssWidth: window.innerWidth, cssHeight: window.innerHeight };
       }
       return null;
     },
@@ -1213,17 +1255,32 @@ const SNAPSHOT_SOURCE = `
       state.error = '';
       state.result = null;
       const restore = [];
-      const loosen = (el) => {
+      const remember = (el) => {
         restore.push([el, el.getAttribute('style')]);
+      };
+      // Grow only vertically so full-page capture can see below the fold. Never unlock
+      // horizontal overflow — that reflows flex/grid sections wider than Live.
+      const loosenVertical = (el) => {
+        remember(el);
         el.style.setProperty('height', 'auto', 'important');
         el.style.setProperty('max-height', 'none', 'important');
-        el.style.setProperty('overflow', 'visible', 'important');
+        el.style.setProperty('overflow-x', 'hidden', 'important');
+        el.style.setProperty('overflow-y', 'visible', 'important');
+      };
+      const lockPageWidth = (el, width) => {
+        remember(el);
+        el.style.setProperty('width', width + 'px', 'important');
+        el.style.setProperty('max-width', width + 'px', 'important');
+        el.style.setProperty('min-width', width + 'px', 'important');
       };
       try {
         window.scrollTo(0, 0);
         await sleep(120);
         const page = document.scrollingElement || document.documentElement;
+        const vw = Math.round(window.innerWidth || 1280);
         const vh = window.innerHeight || 800;
+        if (document.documentElement) lockPageWidth(document.documentElement, vw);
+        if (document.body) lockPageWidth(document.body, vw);
         if (page.scrollHeight <= vh + 4 && document.body) {
           // App-style layouts scroll an inner panel instead of the page: let that panel grow to full height.
           let inner = null;
@@ -1238,8 +1295,8 @@ const SNAPSHOT_SOURCE = `
             hiddenMost = hidden;
           }
           if (inner) {
-            for (let cur = inner; cur && cur !== document.documentElement; cur = cur.parentElement) loosen(cur);
-            loosen(document.documentElement);
+            for (let cur = inner; cur && cur !== document.documentElement; cur = cur.parentElement) loosenVertical(cur);
+            loosenVertical(document.documentElement);
             await sleep(250);
           }
         }
@@ -1253,7 +1310,7 @@ const SNAPSHOT_SOURCE = `
       return { status: 'started' };
     },
     /** Programmatic capture for MCP / agents (same pipeline as click Snapshot). */
-    async captureSelector(selector, allowFallback) {
+    async captureSelector(selector, allowFallback, alreadyRendered, excludeSelector) {
       const list = Array.isArray(selector) ? selector : [selector];
       const isSnapshotable = (node) => {
         if (!node || node === root || (node.closest && node.closest('[data-vanta-snapshot]'))) return false;
@@ -1335,7 +1392,8 @@ const SNAPSHOT_SOURCE = `
       state.cancel = false;
       state.error = '';
       state.result = null;
-      await capture(el);
+      captureExclusion = typeof excludeSelector === 'string' ? excludeSelector : '';
+      try { await capture(el, false, alreadyRendered); } finally { captureExclusion = ''; }
       if (state.error) {
         const message = state.error;
         state.error = '';

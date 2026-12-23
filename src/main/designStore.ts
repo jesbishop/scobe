@@ -1,4 +1,5 @@
 import type { DesignNode } from '../shared/types'
+import { syncComponentInstances } from '../shared/componentInstances'
 import { reflowAutoLayout } from '../shared/layoutEngine'
 
 let nodes: DesignNode[] = []
@@ -9,7 +10,7 @@ export function getDesign(): DesignNode[] {
 }
 
 export function setDesign(next: DesignNode[]): DesignNode[] {
-  nodes = reflowAutoLayout(next)
+  nodes = reflowAutoLayout(syncComponentInstances(nodes,next))
   for (const listener of listeners) listener(nodes)
   return nodes
 }

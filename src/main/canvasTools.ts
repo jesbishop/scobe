@@ -1,5 +1,10 @@
+import {variableModesForAgents} from '../shared/variables'
+import { savePrototype } from './prototypes'
+import {insertComponentInstance} from '../shared/componentInstances'
+import {applyVariableBindings,canBindVariable} from '../shared/variableBindings'
+import { inspectCanvas } from './canvasInspection'
 import { randomUUID } from 'node:crypto'
-import type { AutoLayout, DesignNode } from '../shared/types'
+import type { AutoLayout, BrowserFrame, DesignNode } from '../shared/types'
 import { DEFAULT_PAGE } from '../shared/types'
 import { importSnapshot } from '../shared/snapshot'
 import { chromeHost } from './chrome'
@@ -15,6 +20,8 @@ import { normalizeUrl } from '../shared/url'
 import { finishWorking, stageCreate, emitBuild } from './buildBus'
 import { DESIGN_GUIDE } from '../shared/designGuide'
 import { DEFAULT_TOKENS } from '../shared/designTokens'
+import { prepareSvg, recolorSvg, svgIntrinsicSize } from '../shared/svgMarkup'
+import { fetchSvg, iconSvg, searchIconify, searchLucide } from './icons'
 
 export type BrowserGeometry = {
   x: number
@@ -26,14 +33,40 @@ export type BrowserGeometry = {
 
 export type CanvasToolContext = {
   openBrowser: (url: string) => Promise<string>
+  /** Open an interactive prototype in a sized frame beside the canvas content; returns its tab id. */
+  openPrototype?: (url: string, frame: { name: string; width: number; height: number }) => Promise<string>
   resolveBrowserGeometry?: (browserId: string) => BrowserGeometry | null
   /** Map window id / tab id → chrome page id (tab id). */
   resolveChromeTabId?: (browserId: string) => string | null
+  /** Move a browser/prototype frame on the canvas. */
+  moveBrowser?: (browserId: string, x: number, y: number) => { id: string; x: number; y: number } | null
+  /** Lay Expand-flow step frames to the right of a source page like Record flow (no arrows). */
+  layoutBrowserFlow?: (args: {
+    sourceBrowserId: string
+    stepBrowserIds: string[]
+    labels?: string[]
+    gap?: number
+  }) => { sourceId: string; steps: Array<{ id: string; x: number; y: number; label?: string }>; arrowIds: string[] } | null
   listBrowsers?: () => unknown
   /** Render a design layer to PNG in the canvas window (agents review their own work). */
   renderNode?: (id: string | undefined, maxEdge?: number) => Promise<RenderedNode>
   /** Tokens from the Tokens panel. */
-  getTokens?: () => Promise<{ tokens: Array<{ name: string; kind: string; value: string }> }>
+  getTokens?: () => Promise<{ variables?: import('../shared/variables').VariableState; tokens: Array<{ name: string; kind: string; value: string }> }>
+  /** Build the file's design system documentation frame on the current page (canvas window). */
+  placeDesignSystem?: (system?: string) => Promise<{ rootId: string; nodeCount: number; system?: string } | null>
+  /** Build a page's style guide frame on the canvas from extracted page styles. */
+  buildStyleGuide?: (args: { guide: import('../shared/pageStyleGuide').PageStyleGuide; x: number; y: number }) => Promise<{ rootId: string; nodeCount: number }>
+  /** Figma layer actions that run in the canvas window (mask, flatten, outline stroke, variants, swap). */
+  layerAction?: (args: Record<string, unknown>) => Promise<{ ids: string[]; nodes?: DesignNode[] }>
+}
+
+const LAYER_ACTIONS: Record<string, string> = {
+  use_as_mask: 'mask',
+  flatten: 'flatten',
+  outline_stroke: 'outlineStroke',
+  combine_as_variants: 'combineVariants',
+  add_variant: 'addVariant',
+  swap_instance: 'swapInstance'
 }
 
 export type RenderedNode = { id: string; name: string; base64: string; width: number; height: number; scale: number }
@@ -68,34 +101,17 @@ function fileStyleSummary(nodes: DesignNode[]) {
   }
 }
 
-export type CanvasToolResult = { content: string; image?: string; createdIds?: string[] }
+export type CanvasToolResult = { content: string; image?: string; createdIds?: string[]; reviewedId?: string }
 
-function listDesignSummary() {
-  const nodes = getDesign()
-  return nodes.map((node) => {
-    const world = resolveWorldRect(node, nodes)
-    return {
-      id: node.id,
-      type: node.type,
-      name: node.name,
-      text: node.text,
-      parentId: node.parentId || null,
-      layout: node.layout || null,
-      clipsContent: node.clipsContent,
-      local: { x: node.x, y: node.y, width: node.width, height: node.height },
-      world
-    }
-  })
-}
-
-function placeNode(node: DesignNode, parentId?: string | null): DesignNode {
+function placeNode(node: DesignNode, parentId?: string | null, coordinateSpace: 'world' | 'parent' = 'world'): DesignNode {
   const nodes = getDesign()
   const withPage = { ...node, pageId: node.pageId || DEFAULT_PAGE.id }
+  if (coordinateSpace === 'parent' && !parentId) throw new Error('coordinateSpace parent requires parentId')
   if (parentId) {
     const parent = nodes.find((item) => item.id === parentId)
     if (!parent) throw new Error(`Parent ${parentId} not found`)
     const parentWorld = resolveWorldRect(parent, nodes)
-    const rel = toRelative({ x: withPage.x, y: withPage.y }, parentWorld)
+    const rel = coordinateSpace === 'parent' ? { x: withPage.x, y: withPage.y } : toRelative({ x: withPage.x, y: withPage.y }, parentWorld)
     return {
       ...withPage,
       parentId,
@@ -120,6 +136,45 @@ function placeNode(node: DesignNode, parentId?: string | null): DesignNode {
   }
 }
 
+function svgDataUrl(svg: string): string {
+  return `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
+}
+
+/** Vector layers are image nodes carrying live SVG, the same thing Snapshot and Create SVG make. */
+function addVector(
+  svg: string,
+  box: { x: number; y: number; width: number; height: number },
+  name: string,
+  parentId?: string,
+  coordinateSpace: 'world' | 'parent' = 'world'
+): DesignNode {
+  const node = placeNode(
+    {
+      id: randomUUID(),
+      type: 'image',
+      x: box.x,
+      y: box.y,
+      width: Math.max(1, box.width),
+      height: Math.max(1, box.height),
+      name,
+      svgMarkup: svg,
+      imageDataUrl: svgDataUrl(svg)
+    },
+    parentId, coordinateSpace
+  )
+  addDesign(node)
+  return getDesign().find(item => item.id === node.id) || node
+}
+
+function vectorScope(): string {
+  return `sv${randomUUID().slice(0, 8)}`
+}
+
+function compactNode(node: DesignNode) {
+  const { svgMarkup: _svg, imageDataUrl: _img, ...rest } = node
+  return rest
+}
+
 function parseLayout(input: Record<string, unknown> | undefined): AutoLayout | undefined {
   if (!input) return undefined
   const mode = String(input.mode || 'none')
@@ -131,17 +186,24 @@ function parseLayout(input: Record<string, unknown> | undefined): AutoLayout | u
       : gapRaw != null
         ? Number(gapRaw)
         : undefined
-  return {
-    mode,
-    gap: gap != null && (gap === 'auto' || Number.isFinite(gap)) ? gap : undefined,
-    counterGap: input.counterGap != null ? Number(input.counterGap) : undefined,
-    padding: input.padding != null ? Number(input.padding) : undefined,
-    alignItems: input.alignItems as AutoLayout['alignItems'],
-    justifyContent: input.justifyContent as AutoLayout['justifyContent'],
-    wrap: input.wrap != null ? Boolean(input.wrap) : undefined,
-    sizingH: input.sizingH as AutoLayout['sizingH'],
-    sizingV: input.sizingV as AutoLayout['sizingV']
+  const layout: AutoLayout = { mode }
+  if (gap != null && (gap === 'auto' || Number.isFinite(gap))) layout.gap = gap
+  if (input.counterGap != null) layout.counterGap = Number(input.counterGap)
+  if (input.padding != null) {
+    if (typeof input.padding === 'number' && Number.isFinite(input.padding)) layout.padding = input.padding
+    else if (typeof input.padding === 'object') {
+      const p = input.padding as Record<string, unknown>
+      const value = { t: Number(p.t), r: Number(p.r), b: Number(p.b), l: Number(p.l) }
+      if (Object.values(value).every(Number.isFinite)) layout.padding = value
+      else throw new Error('Padding must contain finite t, r, b, and l values')
+    } else throw new Error('Padding must be a number or a t/r/b/l object')
   }
+  if (input.alignItems != null) layout.alignItems = input.alignItems as AutoLayout['alignItems']
+  if (input.justifyContent != null) layout.justifyContent = input.justifyContent as AutoLayout['justifyContent']
+  if (input.wrap != null) layout.wrap = Boolean(input.wrap)
+  if (input.sizingH != null) layout.sizingH = input.sizingH as AutoLayout['sizingH']
+  if (input.sizingV != null) layout.sizingV = input.sizingV as AutoLayout['sizingV']
+  return layout
 }
 
 export async function runCanvasTool(
@@ -172,55 +234,9 @@ export async function runCanvasTool(
     return { ...result, createdIds: ids }
   }
 
-  if (name === 'get_basic_info' || name === 'list_design') {
+  if (['get_basic_info', 'list_design', 'get_tree_summary'].includes(name)) {
     const nodes = getDesign()
-    const frames = nodes.filter((node) => node.type === 'frame' || node.type === 'section')
-    return {
-      content: JSON.stringify(
-        {
-          nodeCount: nodes.length,
-          artboards: frames.map((node) => {
-            const world = resolveWorldRect(node, nodes)
-            return {
-              id: node.id,
-              name: node.name || node.type,
-              type: node.type,
-              width: world.width,
-              height: world.height,
-              x: world.x,
-              y: world.y
-            }
-          }),
-          nodes: listDesignSummary()
-        },
-        null,
-        2
-      )
-    }
-  }
-
-  if (name === 'get_tree_summary') {
-    const rootId = input.id != null ? String(input.id) : null
-    const depth = Math.max(1, Math.min(8, Number(input.depth) || 4))
-    const nodes = getDesign()
-    const lines: string[] = []
-    const walk = (parentId: string | null, level: number) => {
-      if (level > depth) return
-      for (const node of nodes.filter((item) => (item.parentId || null) === parentId)) {
-        const pad = '  '.repeat(level)
-        lines.push(`${pad}- ${node.type} ${node.name || node.text || node.id} (${node.id})`)
-        walk(node.id, level + 1)
-      }
-    }
-    if (rootId) {
-      const root = nodes.find((node) => node.id === rootId)
-      if (!root) throw new Error('Node not found')
-      lines.push(`${root.type} ${root.name || root.id}`)
-      walk(root.id, 1)
-    } else {
-      walk(null, 0)
-    }
-    return { content: lines.join('\n') || '(empty)' }
+    return { content: inspectCanvas(nodes, name, input, node => resolveWorldRect(node, nodes)) }
   }
 
   if (name === 'get_node_info') {
@@ -265,12 +281,44 @@ export async function runCanvasTool(
     const id = input.id ? String(input.id) : undefined
     const maxEdge = input.maxEdge != null ? Number(input.maxEdge) : undefined
     const shot = await ctx.renderNode(id, maxEdge)
+    const nodes = getDesign()
+    const root = nodes.find(node => node.id === shot.id)
+    const geometry = root ? [root, ...nodes.filter(node => node.parentId === root.id)].slice(0, 25).map(node => ({
+      id: node.id, name: node.name, type: node.type,
+      local: { x: node.x, y: node.y, width: node.width, height: node.height },
+      world: resolveWorldRect(node, nodes)
+    })) : []
     return {
       content:
         `Rendered “${shot.name}” (${shot.id}), ${shot.width}×${shot.height} at ${shot.scale}x. ` +
-        'Review it against the design guide checklist: focal point, alignment, spacing rhythm, type sizes, contrast, accent use. Fix what fails, then render again.',
-      image: shot.base64
+        'The attached image is a standard MCP PNG. If your model cannot read image tool results, use a vision-capable model for visual review; geometry checks alone are not visual review. ' +
+        'Review focal point, alignment, spacing, type, and contrast. Fix issues, then render again. ' +
+        (geometry.length ? '\nGeometry (root and up to 24 direct children; child positions are parent-local):\n' + JSON.stringify(geometry) : ''),
+      image: shot.base64,
+      reviewedId: shot.id
     }
+  }
+
+  if (name === 'place_design_system') {
+    if (!ctx.placeDesignSystem) throw new Error('Open Scobe to place the design system')
+    const placed = await ctx.placeDesignSystem(typeof input.system === 'string' && input.system.trim() ? input.system : undefined)
+    if (!placed) throw new Error('Scobe could not build the design system frame')
+    return {
+      content: JSON.stringify({
+        ...placed,
+        note: `Placed the “${placed.system || 'selected'}” design system (colors, typography, layout, effects, components) as an editable frame. render_node it to review.`
+      }),
+      createdIds: [placed.rootId]
+    }
+  }
+
+  if (LAYER_ACTIONS[name]) {
+    if (!ctx.layerAction) throw new Error('Open Scobe to edit layers')
+    const { ids, nodes: sent = [] } = await ctx.layerAction({ ...input, action: LAYER_ACTIONS[name] })
+    const nodes = ids
+      .map((id) => sent.find((node) => node.id === id) || getDesign().find((node) => node.id === id))
+      .filter((node): node is DesignNode => Boolean(node))
+    return { content: JSON.stringify({ ids, nodes: nodes.map(compactNode) }), createdIds: ids }
   }
 
   if (name === 'get_tokens') {
@@ -279,10 +327,13 @@ export async function runCanvasTool(
       content: JSON.stringify(
         {
           tokens: panel.tokens,
+          variables: 'variables' in panel ? panel.variables : undefined,
+          variableModes: 'variables' in panel&&panel.variables ? variableModesForAgents(panel.variables) : undefined,
+          components: getDesign().filter(n=>n.componentDefinition&&!n.componentInstance).map(n=>({nodeId:n.id,name:n.name,definition:n.componentDefinition})),
           usedInFile: fileStyleSummary(getDesign()),
           defaultsWhenEmpty: DEFAULT_TOKENS,
           note:
-            'Reuse tokens first, then what the file already uses most. If both are empty, use defaultsWhenEmpty and the design guide scales.'
+            'Use current-file variables and components first. variableModes contains resolved values for every mode, including its Light/Dark appearance. Use the matching appearance for light/dark designs and respect each collection activeModeId and per-layer variableModes overrides. Preserve both appearance variants when handing off code. Keep links using update_styles with variableBindings mapping property keys to variable IDs. Use insert_component with the component definition ID to create linked instances. If both are empty, use defaultsWhenEmpty and the design guide scales.'
         },
         null,
         2
@@ -307,12 +358,13 @@ export async function runCanvasTool(
         fill: String(input.fill || '#FFFFFF'),
         clipsContent: true,
         pageId: DEFAULT_PAGE.id,
-        layout: layout ?? { mode: 'none' }
+        layout: layout ?? (input.autoLayout ? defaultFrameLayout() : { mode: 'none' })
       },
-      input.parentId != null ? String(input.parentId) : undefined
+      input.parentId != null ? String(input.parentId) : undefined,
+      input.coordinateSpace === 'parent' ? 'parent' : 'world'
     )
     addDesign(node)
-    return stage([node.id], { content: JSON.stringify(node) })
+    return stage([node.id], { content: JSON.stringify(getDesign().find(item => item.id === node.id) || node) })
   }
 
   if (name === 'add_design_rect' || name === 'add_design_ellipse') {
@@ -327,10 +379,11 @@ export async function runCanvasTool(
         name: String(input.name || (name === 'add_design_rect' ? 'Rectangle' : 'Ellipse')),
         fill: String(input.fill || '#DDDDDD')
       },
-      input.parentId != null ? String(input.parentId) : undefined
+      input.parentId != null ? String(input.parentId) : undefined,
+      input.coordinateSpace === 'parent' ? 'parent' : 'world'
     )
     addDesign(node)
-    return stage([node.id], { content: JSON.stringify(node) })
+    return stage([node.id], { content: JSON.stringify(getDesign().find(item => item.id === node.id) || node) })
   }
 
   if (name === 'add_design_text' || name === 'set_text_content') {
@@ -356,10 +409,92 @@ export async function runCanvasTool(
         fontSize,
         fontWeight: 400
       },
-      input.parentId != null ? String(input.parentId) : undefined
+      input.parentId != null ? String(input.parentId) : undefined,
+      input.coordinateSpace === 'parent' ? 'parent' : 'world'
     )
     addDesign(node)
-    return stage([node.id], { content: JSON.stringify(node) })
+    return stage([node.id], { content: JSON.stringify(getDesign().find(item => item.id === node.id) || node) })
+  }
+
+  if (name === 'add_icon') {
+    const size = Math.max(8, Number(input.size) || 24)
+    const color = String(input.color || '#0a0a0a')
+    const strokeWidth = Math.min(4, Math.max(0.5, Number(input.strokeWidth) || 2))
+    const icon = await iconSvg(String(input.name || input.icon || ''), { color, strokeWidth })
+    const svg = prepareSvg(icon.svg, vectorScope())
+    const node = addVector(
+      svg,
+      { x: Number(input.x) || 0, y: Number(input.y) || 0, width: size, height: size },
+      String(input.layerName || `${icon.id} icon`),
+      input.parentId != null ? String(input.parentId) : undefined,
+      input.coordinateSpace === 'parent' ? 'parent' : 'world'
+    )
+    return stage([node.id], { content: JSON.stringify({ ...compactNode(node), icon: icon.id, source: icon.source, color }) })
+  }
+
+  if (name === 'add_svg') {
+    const url = input.url ? String(input.url) : ''
+    const raw = input.svg ? String(input.svg) : url ? await fetchSvg(url) : ''
+    if (!raw.trim()) throw new Error('Pass svg markup or a url to an .svg file')
+    const color = input.color ? String(input.color) : undefined
+    const svg = prepareSvg(raw, vectorScope(), { color })
+    const intrinsic = svgIntrinsicSize(svg) || { width: 120, height: 120 }
+    const aspect = intrinsic.width / intrinsic.height
+    let width = Number(input.width) || 0
+    let height = Number(input.height) || 0
+    if (width && !height) height = width / aspect
+    else if (height && !width) width = height * aspect
+    else if (!width && !height) {
+      const scale = Math.min(1, 800 / Math.max(intrinsic.width, intrinsic.height))
+      width = intrinsic.width * scale
+      height = intrinsic.height * scale
+    }
+    const fallbackName = url ? decodeURIComponent(url.split(/[?#]/)[0].split('/').pop() || 'SVG').replace(/\.svg$/i, '') : 'SVG'
+    const node = addVector(
+      svg,
+      { x: Number(input.x) || 0, y: Number(input.y) || 0, width: Math.round(width), height: Math.round(height) },
+      String(input.name || fallbackName),
+      input.parentId != null ? String(input.parentId) : undefined,
+      input.coordinateSpace === 'parent' ? 'parent' : 'world'
+    )
+    return stage([node.id], { content: JSON.stringify(compactNode(node)) })
+  }
+
+  if (name === 'search_icons') {
+    const query = String(input.query || '').trim()
+    if (!query) throw new Error('Pass a query, e.g. "settings" or "arrow right"')
+    const limit = Math.min(64, Math.max(1, Number(input.limit) || 24))
+    const lucideHits = searchLucide(query, limit)
+    let iconifyHits: string[] = []
+    let iconifyError: string | undefined
+    if (input.library !== 'lucide') {
+      try {
+        iconifyHits = await searchIconify(query, limit)
+      } catch (error) {
+        iconifyError = error instanceof Error ? error.message : String(error)
+      }
+    }
+    return {
+      content: JSON.stringify({
+        lucide: lucideHits,
+        iconify: iconifyHits,
+        ...(iconifyError ? { iconifyError } : {}),
+        note: 'Pass a Lucide name ("settings") or an Iconify id ("mdi:cog") to add_icon. Prefer Lucide so a screen keeps one icon style.'
+      })
+    }
+  }
+
+  if (name === 'set_svg_color') {
+    const id = String(input.id || '')
+    const node = getDesign().find((item) => item.id === id)
+    if (!node) throw new Error('Node not found')
+    if (!node.svgMarkup?.trim()) throw new Error('That layer is not a vector (no SVG markup)')
+    const color = String(input.color || '')
+    if (!color) throw new Error('Pass a color, e.g. #2563eb')
+    const svg = recolorSvg(node.svgMarkup, color)
+    updateDesign(id, { svgMarkup: svg, imageDataUrl: svgDataUrl(svg) })
+    const next = getDesign().find((item) => item.id === id)
+    return { content: JSON.stringify(next ? compactNode(next) : null) }
   }
 
   if (name === 'add_design_comment') {
@@ -373,14 +508,24 @@ export async function runCanvasTool(
       unread: true
     }
     addDesign(node)
-    return stage([node.id], { content: JSON.stringify(node) })
+    return stage([node.id], { content: JSON.stringify(getDesign().find(item => item.id === node.id) || node) })
   }
 
+  if(name==='insert_component'){
+    const main=getDesign().find(n=>n.componentDefinition?.id===String(input.componentId));if(!main)throw Error('Component not found in the current file. Read get_tokens for available components.')
+    const instance=insertComponentInstance(getDesign(),String(input.componentId),{x:Number(input.x)||0,y:Number(input.y)||0},String(input.pageId||main.pageId||DEFAULT_PAGE.id));if(!instance)throw Error('Could not insert component');setDesign(instance.nodes);return {content:JSON.stringify({instanceId:instance.instanceId,componentId:input.componentId})}
+  }
   if (name === 'update_design' || name === 'update_styles') {
     const id = String(input.id || '')
     const patch = ((input.patch || input.styles || input) as Partial<DesignNode>)
     const { id: _id, patch: _p, styles: _s, ...rest } = patch as Record<string, unknown>
-    updateDesign(id, (input.patch || input.styles || rest) as Partial<DesignNode>)
+    const changes=(input.patch || input.styles || rest) as Partial<DesignNode>
+    const needsVariables=changes.variableBindings||getDesign().some(n=>n.variableBindings&&Object.keys(n.variableBindings).length)
+    const panel=needsVariables&&ctx.getTokens?await ctx.getTokens():null
+    const variableState=panel?.variables
+    if(changes.variableBindings&&variableState){const node=getDesign().find(n=>n.id===id);for(const [field,variableId] of Object.entries(changes.variableBindings)){const variable=variableState.variables.find(v=>v.id===variableId);if(!node||!variable||!canBindVariable(variable,field,node))throw Error('Invalid variable binding for '+field)}}
+    updateDesign(id,changes)
+    if(variableState)setDesign(applyVariableBindings(getDesign(),variableState))
     return { content: JSON.stringify(getDesign().find((node) => node.id === id) || null) }
   }
 
@@ -434,10 +579,10 @@ export async function runCanvasTool(
 
   if (name === 'set_layout') {
     const id = String(input.id || '')
-    const layout: AutoLayout = {
-      ...(parseLayout(input) || defaultFrameLayout()),
-      mode: String(input.mode || 'none') as AutoLayout['mode']
-    }
+    const node = getDesign().find(item => item.id === id)
+    if (!node || (node.type !== 'frame' && node.type !== 'section')) throw new Error('set_layout requires an existing frame or section')
+    const previous = node.layout || defaultFrameLayout()
+    const layout: AutoLayout = { ...previous, ...parseLayout({ ...input, mode: input.mode ?? previous.mode }) }
     updateDesign(id, { layout, clipsContent: true })
     return { content: JSON.stringify(getDesign().find((item) => item.id === id) || null) }
   }
@@ -487,6 +632,20 @@ export async function runCanvasTool(
     setDesign(result.nodes)
     const copy = result.nodes.find((item) => item.id === result.newIds[0])
     return stage(result.newIds, { content: JSON.stringify(copy || null) })
+  }
+
+  if (name === 'build_style_guide') {
+    const rawId = String(input.browserId || input.id || '')
+    const tabId = ctx.resolveChromeTabId?.(rawId) || rawId
+    if (!tabId) throw new Error('Pass the browserId of a browser on the canvas (list_browsers)')
+    if (!ctx.buildStyleGuide) throw new Error('Open Scobe to build a style guide')
+    const geom = ctx.resolveBrowserGeometry?.(rawId) || ctx.resolveBrowserGeometry?.(tabId)
+    const guide = await chromeHost.extractStyleGuide(tabId)
+    const built = await ctx.buildStyleGuide({ guide, x: (geom?.x ?? 0) + (geom?.width ?? 1280) + 80, y: geom?.y ?? 0 })
+    return {
+      content: JSON.stringify({ ...built, host: guide.host, colors: guide.colors.length, textStyles: guide.textStyles.length, components: guide.components.length, note: 'Placed a style guide to the right of the browser. render_node the rootId to review it.' }),
+      createdIds: [built.rootId]
+    }
   }
 
   if (name === 'snapshot_browser_to_frame' || name === 'snapshot_to_canvas') {
@@ -549,6 +708,92 @@ export async function runCanvasTool(
     return { content: JSON.stringify({ opened: agentId, projectName }) }
   }
 
+  if (name === 'create_prototype') {
+    const saved = await savePrototype(String(input.html || ''))
+    const size = { name: String(input.name || 'Prototype'), width: Number(input.width) || 1280, height: Number(input.height) || 800 }
+    const browserId = ctx.openPrototype ? await ctx.openPrototype(saved.url, size) : await ctx.openBrowser(saved.url)
+    // Live views only render on screen: show the new frame, then give it a moment to lay out and load.
+    const placed = ctx.resolveBrowserGeometry?.(browserId)
+    const frames = (ctx.listBrowsers?.() as BrowserFrame[] | undefined) || []
+    const frameId =
+      frames.find(
+        (frame) => frame.id === browserId || frame.activeTabId === browserId || frame.tabs.some((tab) => tab.id === browserId)
+      )?.id || undefined
+    if (frameId) emitBuild({ type: 'ui:prototype-generating', frameId, active: true, label: `Generating ${size.name}…` })
+    if (placed) {
+      emitBuild({
+        type: 'ui:reveal-rect',
+        x: placed.x,
+        y: placed.y,
+        width: placed.width,
+        height: placed.height,
+        selectBrowserId: frameId
+      })
+    }
+    await new Promise(resolve => setTimeout(resolve, 900))
+    if (frameId) emitBuild({ type: 'ui:prototype-generating', frameId, active: false })
+    return {
+      content: JSON.stringify({
+        browserId,
+        prototypeId: saved.id,
+        url: saved.url,
+        next:
+          'Prototype opened as a repository page. Screenshot this browserId, then update_prototype one section at a time (hero → features → work → pricing/footer), screenshot after each step so the user watches it assemble on the canvas. Click through when done.'
+      })
+    }
+  }
+  if (name === 'update_prototype') {
+    const saved = await savePrototype(String(input.html || ''), String(input.prototypeId || ''))
+    const rawId = String(input.browserId || '')
+    const tabId = ctx.resolveChromeTabId?.(rawId) || rawId
+    const frames = (ctx.listBrowsers?.() as BrowserFrame[] | undefined) || []
+    const frameId =
+      frames.find(
+        (frame) => frame.id === rawId || frame.activeTabId === rawId || frame.id === tabId || frame.activeTabId === tabId
+      )?.id || undefined
+    if (frameId) emitBuild({ type: 'ui:prototype-generating', frameId, active: true, label: 'Generating page…' })
+    await chromeHost.navigate(tabId, saved.url)
+    const placed = ctx.resolveBrowserGeometry?.(rawId) || ctx.resolveBrowserGeometry?.(tabId)
+    if (placed) {
+      emitBuild({
+        type: 'ui:reveal-rect',
+        x: placed.x,
+        y: placed.y,
+        width: placed.width,
+        height: placed.height,
+        selectBrowserId: frameId
+      })
+    }
+    await new Promise(resolve => setTimeout(resolve, 700))
+    if (frameId) emitBuild({ type: 'ui:prototype-generating', frameId, active: false })
+    return {
+      content: JSON.stringify({
+        updated: saved.id,
+        url: saved.url,
+        next: 'Screenshot this browserId, then either add the next section via update_prototype or click through if finished.'
+      })
+    }
+  }
+  if (name === 'move_browser') {
+    const moved = ctx.moveBrowser?.(String(input.browserId || ''), Number(input.x), Number(input.y))
+    if (!moved) throw new Error('Pass a browserId from list_browsers or create_prototype')
+    return { content: JSON.stringify({ moved }) }
+  }
+  if (name === 'layout_browser_flow') {
+    const laid = ctx.layoutBrowserFlow?.({
+      sourceBrowserId: String(input.sourceBrowserId || ''),
+      stepBrowserIds: Array.isArray(input.stepBrowserIds) ? input.stepBrowserIds.map(String) : [],
+      labels: Array.isArray(input.labels) ? input.labels.map(String) : undefined,
+      gap: input.gap == null ? undefined : Number(input.gap)
+    })
+    if (!laid) throw new Error('Pass sourceBrowserId and stepBrowserIds from list_browsers')
+    return {
+      content: JSON.stringify({
+        ...laid,
+        next: 'Main page stays clickable for the whole flow; steps sit to its right like Record flow (no arrows). Screenshot the source and click through.'
+      })
+    }
+  }
   if (name === 'open_browser') {
     const id = await ctx.openBrowser(normalizeUrl(String(input.url || '')))
     return { content: `Opened browser ${id}` }

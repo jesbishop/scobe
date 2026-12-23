@@ -27,6 +27,7 @@ type Props = {
   onDuplicate: () => void
   onCopyStyles: () => void
   onPasteStyles: () => void
+  onCreateComponent: () => void
   onFrameSelection: () => void
   onWrapFlex: () => void
   onRemoveFlex: () => void
@@ -56,6 +57,7 @@ export function LayerSidebarMenu({
   onDuplicate,
   onCopyStyles,
   onPasteStyles,
+  onCreateComponent,
   onFrameSelection,
   onWrapFlex,
   onRemoveFlex,
@@ -132,7 +134,7 @@ export function LayerSidebarMenu({
         <motion.div
           key={`${menu.layerId}-${menu.x}-${menu.y}`}
           ref={root}
-          className="layer-menu"
+          className="layer-menu is-figma"
           data-chrome-overlay=""
           role="menu"
           aria-label="Layer actions"
@@ -217,7 +219,8 @@ export function LayerSidebarMenu({
           </div>
 
           <div className="layer-menu-section">
-            <button type="button" className={`layer-menu-item${!hasSelection ? ' is-disabled' : ''}`} disabled={!hasSelection} onClick={run(onFrameSelection)}>
+            <button type="button" className="layer-menu-item" disabled={!hasSelection} onClick={run(onCreateComponent)}><span>Create component</span><kbd>Ctrl + Alt + K</kbd></button>
+<button type="button" className={`layer-menu-item${!hasSelection ? ' is-disabled' : ''}`} disabled={!hasSelection} onClick={run(onFrameSelection)}>
               <span>Frame selection</span>
               <kbd>Shift + F</kbd>
             </button>

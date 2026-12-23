@@ -1,9 +1,11 @@
+import {VariableField} from './VariableLibrary'
 import { useState, type CSSProperties, type ReactNode } from 'react'
 import { withAlpha } from './colorMath'
 
 /** Value box + slider in one pill (opacity, corner radius). */
 export function SliderField({
   icon,
+  variableField,
   value,
   unit = '',
   min = 0,
@@ -11,6 +13,7 @@ export function SliderField({
   step = 1,
   onChange
 }: {
+  variableField?: string
   icon?: ReactNode
   value: number
   unit?: string
@@ -45,6 +48,7 @@ export function SliderField({
             if (event.key === 'Enter') event.currentTarget.blur()
           }}
         />
+        {variableField&&<VariableField field={variableField}/>}
       </label>
       <div className="prop-slider-track">
         <input

@@ -1,0 +1,68 @@
+/* "+" Add to design system: a menu of token kinds, then presets to pick from or your own values. */
+.adds-panel {
+  position: fixed; z-index: 1200; width: 320px; box-sizing: border-box; overflow: auto; padding: 6px;
+  background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, .14), 0 2px 6px rgba(0, 0, 0, .06); font-size: 13px; transform-origin: top right;
+}
+[data-theme='dark'] .adds-panel { background: #2a2a2a; border-color: #3a3a3a; box-shadow: 0 16px 40px rgba(0, 0, 0, .5); }
+.adds-title { padding: 6px 8px 6px; font-size: 11px; font-weight: 500; color: var(--muted); }
+.adds-menu { display: grid; gap: 1px; }
+.adds-kind { display: flex; align-items: center; gap: 10px; padding: 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.adds-kind:hover, .adds-kind:focus-visible { background: var(--hover); }
+.adds-kind-icon { display: grid; place-items: center; width: 30px; height: 30px; flex: none; border-radius: 8px; background: var(--hover-2); color: var(--text); }
+.adds-kind b, .adds-kind small { display: block; }
+.adds-kind b { font-weight: 500; }
+.adds-kind small { margin-top: 1px; color: var(--muted); font-size: 12px; }
+
+.adds-form { display: grid; gap: 8px; padding: 2px 4px 4px; }
+.adds-form header { display: flex; align-items: center; gap: 4px; margin: 0 -2px 2px; }
+.adds-form header b { font-weight: 600; }
+.adds-form header button { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text); cursor: pointer; }
+.adds-form header button:hover { background: var(--hover); }
+.adds-section { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; font-size: 11px; font-weight: 500; color: var(--muted); }
+.adds-all { border: 0; padding: 2px 4px; border-radius: 4px; background: transparent; color: var(--blue-text, #24395C); font: inherit; font-size: 11px; cursor: pointer; }
+.adds-all:hover { background: var(--hover); }
+
+.adds-swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.adds-swatch { display: grid; justify-items: center; gap: 4px; padding: 4px 2px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; cursor: pointer; min-width: 0; }
+.adds-swatch:hover { background: var(--hover); }
+.adds-swatch span { display: grid; place-items: center; width: 100%; height: 30px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .1); color: #fff; mix-blend-mode: normal; }
+.adds-swatch.is-on span { box-shadow: 0 0 0 2px var(--panel), 0 0 0 3.5px var(--blue); }
+.adds-swatch span svg { filter: drop-shadow(0 0 1.5px rgba(0, 0, 0, .7)); }
+.adds-swatch small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--muted); }
+
+.adds-list { display: grid; gap: 1px; max-height: 220px; overflow: auto; }
+.adds-text { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.adds-text span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.adds-text small { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.adds-text:hover { background: var(--hover); }
+.adds-text.is-on { background: var(--blue-soft, #E6EBF3); }
+.adds-text svg { flex: none; color: var(--blue); }
+
+.adds-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.adds-chip { display: flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; font-variant-numeric: tabular-nums; }
+.adds-chip i { display: block; height: 10px; width: 14px; background: var(--muted); opacity: .5; border-radius: 2px; }
+.adds-chip:hover { background: var(--hover); }
+.adds-chip.is-on { border-color: var(--blue); background: var(--blue-soft, #E6EBF3); color: var(--blue-text, #24395C); }
+.adds-chip.is-on i { background: var(--blue); opacity: 1; }
+
+.adds-shadows { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.adds-shadow { display: grid; justify-items: center; gap: 8px; padding: 12px 4px 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12px; cursor: pointer; }
+.adds-shadow i { display: block; width: 36px; height: 28px; border-radius: 6px; background: #fff; }
+.adds-shadow:hover { background: var(--hover); }
+.adds-shadow.is-on { border-color: var(--blue); background: var(--blue-soft, #E6EBF3); }
+
+.adds-row { display: flex; gap: 6px; align-items: center; }
+.adds-row input[type='color'] { flex: none; width: 32px; height: 30px; padding: 0; border: 1px solid var(--line); border-radius: 6px; background: transparent; cursor: pointer; }
+.adds-row input:not([type='color']), .adds-field input, .adds-field select {
+  min-width: 0; height: 30px; box-sizing: border-box; padding: 0 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field, transparent); color: var(--text); font: inherit; font-size: 12.5px;
+}
+.adds-row input:not([type='color']) { flex: 1; }
+.adds-row .adds-hex { flex: 0 0 84px; font-family: ui-monospace, monospace; }
+.adds-field { display: grid; gap: 4px; min-width: 0; }
+.adds-field span { font-size: 11px; color: var(--muted); }
+.adds-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.adds-field.is-wide { grid-column: 1 / -1; }
+.adds-submit { margin-top: 4px; height: 32px; border: 0; border-radius: 8px; background: var(--text); color: var(--panel); font: inherit; font-weight: 500; cursor: pointer; }
+.adds-submit:disabled { opacity: .4; cursor: default; }
+.adds-submit:not(:disabled):hover { opacity: .9; }

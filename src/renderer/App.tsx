@@ -1,7 +1,34 @@
+import { expandRepositoryDesignFrames, repositoryNodeIsShown as baseRepositoryNodeIsShown, selectedRepositoryFrame, positionRepositoryDesign, discardRepositoryEdits, wrapRepositoryViewport, syncRepositoryViewportToFrame, repositoryCaptureHasContent, repositoryCaptureLooksWrong } from './repositoryPageState'
+import { RepositoryPageToolbar } from './RepositoryPageToolbar'
+import { RepositoryCompareSlider } from './RepositoryCompareSlider'
+import { Play as RepositoryPlay, Square as RepositoryStop, Scan as RepositoryExtract, MousePointer2 as RepositorySelect, Maximize2 as RepositoryExpand, Pencil as RepositoryPencil } from 'lucide-react'
+import { iconVectorNodes, upgradeIconImages } from './iconVectors'
+import { insertIcon } from './iconLibrary'
+import { sanitizeSvg } from '../shared/svgMarkup'
+import {CanvasRulers} from './CanvasRulers'
+import {applyVariableAppearance,applyLayerVariableAppearance} from '../shared/variables'
+import {queueComponentFile,listComponentFiles,componentSources,seedClosedComponentFiles,insertLibraryInstance,mergeLibraryVariables} from './componentLibrary'
+import {readClosedFiles,saveClosedFile,loadClosedFile,consumeClosedFile,deleteClosedFiles} from './closedFiles'
+import { readVariables, writeVariables } from './variableStore'
+import { applyVariableBindings, canBindVariable } from '../shared/variableBindings'
+import { insertComponentInstance, syncComponentInstances } from '../shared/componentInstances'
+import { prepareRepositoryBuild, refreshRepositoryComponents } from '../shared/repositoryComponents'
+import { canvasEditHistory } from './canvasEditHistory'
+import { defineComponents, codeLayerBesideSelection } from '../shared/componentActions'
+import { checkpointMetadata } from './canvasEditCheckpoint'
+import { useMemo } from 'react'
+import { createVoiceCommandQueue } from '../shared/voiceCommands'
+import { moveChat } from '../shared/chatOrder'
+import { CHAT_BROWSER_TABS_KEY, newChatBrowserTab, restoreChatBrowserTabs } from './chatBrowserTabs'
+import { needsConnectedAgent } from '../shared/chatBuildPolicy'
+import { resolveChatModel, type ChatModelId } from '../shared/chatModels'
+import { attachmentContext, type ChatAttachment } from '../shared/chatAttachments'
 import type { Paint } from '../shared/paint'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { BrowserFrame } from './BrowserFrame'
+import { CanvasBuildNotice } from './CanvasBuildNotice'
+import './canvasTopNavigation.css'
 import { CanvasToolbar } from './CanvasToolbar'
 import { DesignLayer, pointerEndedTextEdit } from './DesignLayer'
 import { CommentCursor, CommentResolveToast, CommentThreadCard, CURRENT_USER } from './CommentOverlays'
@@ -22,8 +49,9 @@ import {
   type MeasureLine
 } from './measureMath'
 import { clampZoom, fitFrames, intersectRects, nodeBounds, rectContains, rectsOverlap, scaleNodeAround, screenToWorld, wheelPan, wheelZoomFactor, worldToScreen, zoomAt } from './canvasMath'
-import { resolvePageFill } from './colorMath'
-import { ChatAgentsPopout, ChatWorkspace, createChatSession, type ChatSession } from './ChatView'
+import { resolvePageFill, isDefaultPageFill } from './colorMath'
+import { SidebarChat } from './SidebarChat'
+import { ChatAgentsPopout, createChatSession, type ChatSession } from './ChatView'
 import { CreateSvgPanel, expandCutoutAlpha, rasterizeToPngDataUrl, sampleImageColors, shrinkImageDataUrl, svgToDataUrl, type CreateSvgMenuAction } from './CreateSvgPanel'
 import { explodeSvgToNodes, fitSvgMarkup, normalizeSvgMarkup } from './svgExplode'
 import type { QuiverGenerateInput, QuiverModelId } from '../shared/quiver'
@@ -40,11 +68,22 @@ function isQuiverCancelMessage(message?: string | null): boolean {
   )
 }
 import { useJev, type CommandResult } from './useJev'
+import { VoiceNote } from './VoiceNote'
 import { commandById, commandRunnable, type CommandId } from './jevCommands'
+import { bindVariableToNodes, buildCourseComponents, buildCourseDesignSystem, courseComponentsFor, runDesignRequest } from './designSystemJev'
+import { COURSE_COMPONENTS } from './courseComponents'
+import type { ComponentSpec } from './componentBuilder'
+import { applyComponentProperties } from '../shared/componentProperties'
 import { extractColor, extractDimensions } from './jevEngine'
 import { FileTabs, HomeScreen, LeftSidebar, NewTabScreen, RightSidebar, type LayerItem, type ProjectFile, type RailTab } from './shell'
 import { FrameActionBar } from './FrameBar'
 import { loadCodingAgents, rememberCodingAgent } from './codingAgents'
+import { DEV_SEND_AGENT_EVENT, type DevSendAgentDetail } from './devResourcesStore'
+import { sampleColor } from './ColorSampler'
+import { hydrateDevModeDom, readDevMode } from './devModeStore'
+import { initialMode, syncThemeMode, watchAppearance } from './themeStyles'
+import { playTick } from './uiSounds'
+import { useAccountProfile } from './accountProfile'
 import { recordVisit } from './urlHistory'
 import {
   findTextPathTarget,
@@ -93,6 +132,16 @@ import {
   type CropRect
 } from './ImageCrop'
 import { nodesToReact } from './codeExport'
+import { WorkspaceSearch, type SearchCategory } from './WorkspaceSearch'
+import { OPEN_WORKSPACE_SEARCH } from './RepositoryPages'
+import { CloudAccount } from './CloudAccount'
+import { RepositoryLiveControls } from './RepositoryLiveControls'
+import { bindToDesignSystem } from './repositoryBindings'
+/** An imported system's Style Guide board is tagged with its system id, so it can be renamed freely. */
+const STYLE_GUIDE_TAG = 'style-guide:'
+const isStyleGuideBoard = (node: DesignNode, systemId: string) => node.repositoryComponentPath === STYLE_GUIDE_TAG + systemId || node.name === 'Repository foundations: ' + systemId
+import { REPOSITORY_FRAME_ACTION } from './BrowserFrame'
+import { buildAgentPrompt, buildExpandFlowPrompt, type AgentTarget } from '../shared/agentHandoff'
 import { remeasureText } from './textLayout'
 import {
   addOrWrapFlex,
@@ -118,7 +167,28 @@ import {
   wrapSelectionInFrame
 } from '../shared/layoutEngine'
 import { applyConstraintsOnParentResize } from '../shared/constraints'
+import { moveLayers, type LayerDropTarget } from '../shared/layerMove'
+import { describeDesignChange, type HistoryEntry, type HistorySource } from './designHistory'
+import { effectStylePatch, FILE_STYLES_EVENT, isEffectStyle, layoutGuideStylePatch, readFileStyles, syncStyledNodes, textStylePatch } from './styleStore'
+import { ensureGoogleFontLoaded } from './googleFonts'
+import { buildDesignSystemFrame, buildFoundationsBoard } from './designSystemFrame'
+/** The hidden page imported component mains live on; never shown as a canvas page. */
+const LIBRARY_PAGE_ID = 'scobe-design-system-library'
+import { pageGuideAsSystem } from './pageFoundations'
+import { flattenSelection, outlineSelectionStrokes } from './vectorOps'
+import { groupNodes } from '../shared/grouping'
+import { uiKits } from './uiKits'
+import { buildPageStyleGuide } from './pageStyleGuide'
+import type { PageStyleGuide } from '../shared/pageStyleGuide'
+import { listDesignSystems, readSelectedSystem, readSystemMeta, resolveSelected, scopedComponents, scopedStyles, scopedVariables } from './designSystems'
+import { ADD_VARIANT_EVENT, SWAP_INSTANCE_EVENT, addVariant, combineAsVariants, swapInstance, variantTarget } from '../shared/componentVariants'
+import { indexRepositoryCanvas, visibleRepositoryCanvas } from './repositoryCanvasVisibility'
+import { PLACE_DESIGN_SYSTEM_EVENT } from './DesignSystemPanel'
+import { IS_WEB } from './platform'
+import { readClipboardSnapshot } from './snapshotClipboard'
+import { PLACE_REPOSITORY_PAGES, type RepositoryPage } from '../shared/repositoryPages'
 import { defaultShader, getNodePaints, legacyFromPaints, SHADER_OPTIONS, type ShaderKind } from '../shared/paint'
+import { repositoryShadersEqual, serializeRepositoryShader, visibleShaderPaint } from '../shared/repositoryShader'
 
 function findMeasureAnchorAt(
   point: { x: number; y: number },
@@ -176,7 +246,15 @@ function attachToParent(node: DesignNode, nodes: DesignNode[]): DesignNode {
   if (!parent) return { ...node, parentId: undefined }
   const parentWorld = resolveWorldRect(parent, nodes)
   const rel = toRelative({ x: node.x, y: node.y }, parentWorld)
-  return { ...node, parentId: parent.id, x: rel.x, y: rel.y }
+  // Drawn layers inside a live page stay attributed to that page (canvas-only until Build can map them).
+  return {
+    ...node,
+    parentId: parent.id,
+    x: rel.x,
+    y: rel.y,
+    liveSourceFrame: parent.liveSourceFrame || node.liveSourceFrame,
+    sourcePathname: parent.sourcePathname || node.sourcePathname
+  }
 }
 
 /** Remap a stroke's world-space points (and bezier handles) from one box onto another. */
@@ -220,6 +298,8 @@ function reparentMovedNode(node: DesignNode, nodes: DesignNode[], exclude: Set<s
 
 // Main may broadcast its own reflow of a design we just sent; that echo must not replace the renderer's layout.
 let designSavesInFlight = 0
+/** Layer id → when it was deleted here, so a stale broadcast from main can't bring it back. */
+const locallyDeleted = new Map<string, number>()
 function sendDesignToMain(nodes: DesignNode[]): void {
   designSavesInFlight += 1
   void window.vanta.setDesign(nodes).finally(() => {
@@ -444,10 +524,10 @@ function measureFlexDrop(
   return { parentId, index, axis: vertical ? 'y' : 'x', line, slot }
 }
 
-/** Screen-space pixel grid: one cell per canvas pixel, fading in from 600% to 1000%. */
+/** One cell per canvas pixel, visible from 200% without low-zoom moiré. */
 function paintPixelGrid(el: HTMLDivElement, camera: Camera) {
   const zoom = camera.zoom
-  const opacity = Math.max(0, Math.min(1, (zoom - 6) / 4))
+  const opacity = document.documentElement.dataset.viewPixelGrid==='false'||zoom<2?0:Math.min(1,.5+(zoom-2)/4)
   if (!opacity) {
     el.style.display = 'none'
     return
@@ -492,6 +572,7 @@ const CHROME_OBSTACLE_SELECTOR = [
   '.sidebar-ui-chip',
   '.rightbar',
   '.sidebar-expand',
+  '.file-tabs',
   '.canvas-toolbar-stack',
   '.canvas-toolbar-shell',
   '.frame-action-wrap',
@@ -592,7 +673,7 @@ function browserPaneFrame(hole: ScreenRect): { hole: ScreenRect; viewport: { wid
 }
 
 /** Obstacles that must punch through sidebar BrowserViews (agent / side browser / chat). */
-function readSidebarBrowserObstacles(): ScreenRect[] {
+function readSidebarBrowserObstacles(within?: ScreenRect): ScreenRect[] {
   const out: ScreenRect[] = []
   document
     .querySelectorAll(
@@ -601,6 +682,9 @@ function readSidebarBrowserObstacles(): ScreenRect[] {
     .forEach((el) => {
       const box = el.getBoundingClientRect()
       if (box.width < 2 || box.height < 2) return
+      // Chrome that only sits beside the view (its tab strip above, its icon rail to the right) is not in
+      // the way: without this, the 12px padding below shaved a strip off the view's top and right edges.
+      if (within && !rectsOverlap({ x: box.left, y: box.top, width: box.width, height: box.height }, within)) return
       const pad = el.matches('.url-omnibox-menu') ? 8 : 12
       out.push(padRect(box, pad))
     })
@@ -682,6 +766,40 @@ function readShellChromeObstacles(): ScreenRect[] {
 export function App() {
   const reduceMotion = useReducedMotion()
   const [camera, setCamera] = useState<Camera>({ x: 80, y: 80, zoom: 1 })
+  const [initialRepositoryBaselines] = useState<Record<string, DesignNode[]>>(() => {
+    try { return JSON.parse(localStorage.getItem('scobe:repository-baselines') || '{}') }
+    catch { return {} }
+  })
+  const repositoryBaselines = useRef(initialRepositoryBaselines)
+  const repositoryFullscreen = useRef<{ camera: Camera; left: boolean; right: boolean } | null>(null)
+  const repositoryExtract = useRef(false)
+  /** Whether the page was in Design when an element snapshot started, so the snapshot can return there. */
+  const repositoryExtractReturn = useRef(false)
+  const [repositoryBusy, setRepositoryBusy] = useState('')
+  const [repositoryCompare, setRepositoryCompare] = useState(false)
+  // The live page as it looked when design mode started: the "before" side of the compare slider.
+  const [repositoryBefore, setRepositoryBefore] = useState<Record<string, string>>({})
+  const repositoryComparePositions = useRef(new Map<string, {x: number; y: number}>())
+  const [flowSteps,setFlowSteps]=useState<import('../main/flowRecording').FlowStep[]>([])
+  useEffect(()=>window.vanta.onFlowStep(({step})=>setFlowSteps(steps=>[...steps,step])),[])
+  const [flowRecordingId, setFlowRecordingId] = useState<string|null>(null)
+  const [repositoryDesign, setRepositoryDesign] = useState<string | null>(null)
+  const repositoryDesignRef = useRef<string | null>(null)
+  const remountRepositoryLiveRef = useRef<(id: string, frame?: { x: number; y: number; width: number; height: number }) => void>(() => {})
+  const scrollRepositoryViewportRef = useRef<(sx: number, sy: number, dx: number, dy: number) => boolean>(() => false)
+  const repositoryActionsRef = useRef<{ toggle: () => void; fullscreen: () => void }>({ toggle: () => {}, fullscreen: () => {} })
+  // The live page's header buttons: ✕ stops playing (back to design), the arrows go full screen.
+  useEffect(() => {
+    const onAction = (event: Event) => {
+      const { action } = (event as CustomEvent<{ id: string; action: 'stop' | 'fullscreen' }>).detail
+      requestAnimationFrame(() => action === 'stop' ? repositoryActionsRef.current.toggle() : repositoryActionsRef.current.fullscreen())
+    }
+    window.addEventListener(REPOSITORY_FRAME_ACTION, onAction)
+    return () => window.removeEventListener(REPOSITORY_FRAME_ACTION, onAction)
+  }, [])
+  const getCameraForControls = useCallback(() => cameraRef.current, [])
+  const getCanvasForControls = useCallback(() => canvasRef.current, [])
+  repositoryDesignRef.current = repositoryDesign
   const [browsers, setBrowsers] = useState<Frame[]>([])
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [selectedBrowserIds, setSelectedBrowserIds] = useState<string[]>([])
@@ -690,6 +808,7 @@ export function App() {
   const [handMode, setHandMode] = useState(false)
   const [spaceHeld, setSpaceHeld] = useState(false)
   const [deepSelectHeld, setDeepSelectHeld] = useState(false)
+  const [sidebarHoverId, setSidebarHoverId] = useState<string | null>(null)
   const [deepHoverId, setDeepHoverId] = useState<string | null>(null)
   const deepSelectHeldRef = useRef(false)
   const deepHoverIdRef = useRef<string | null>(null)
@@ -753,9 +872,41 @@ export function App() {
   const [switchMode, setSwitchMode] = useState<SwitchMode>('draw')
   const [chatPoppedOut, setChatPoppedOut] = useState(false)
   const [design, setDesign] = useState<DesignNode[]>([])
+  const [workspaceSearch, setWorkspaceSearch] = useState<SearchCategory | null>(null)
   const [designSelectedIds, setDesignSelectedIds] = useState<string[]>([])
   const [snapshotRevealId, setSnapshotRevealId] = useState<string | null>(null)
   const [buildingIds, setBuildingIds] = useState<string[]>([])
+  const [generatingFrames, setGeneratingFrames] = useState<Record<string, string>>({})
+  const [arrivingFrames, setArrivingFrames] = useState<Record<string, true>>({})
+  const arrivingTimersRef = useRef<Map<string, number>>(new Map())
+  const knownBrowserIdsRef = useRef<Set<string> | null>(null)
+  /** Frames placed via Insert / Generate — keep the prototype shimmer until the tab finishes loading. */
+  const placingLoadsRef = useRef<Set<string>>(new Set())
+  const markFramesArriving = useCallback((ids: string[], durationMs = 1100) => {
+    const fresh = [...new Set(ids.filter(Boolean))]
+    if (!fresh.length) return
+    setArrivingFrames((current) => {
+      const nextMap = { ...current }
+      for (const id of fresh) nextMap[id] = true
+      return nextMap
+    })
+    for (const id of fresh) {
+      const prev = arrivingTimersRef.current.get(id)
+      if (prev) window.clearTimeout(prev)
+      arrivingTimersRef.current.set(
+        id,
+        window.setTimeout(() => {
+          arrivingTimersRef.current.delete(id)
+          setArrivingFrames((current) => {
+            if (!current[id]) return current
+            const nextMap = { ...current }
+            delete nextMap[id]
+            return nextMap
+          })
+        }, durationMs)
+      )
+    }
+  }, [])
   const [revealIds, setRevealIds] = useState<string[]>([])
   const [createSvgOpen, setCreateSvgOpen] = useState(false)
   const [createSvgPrompt, setCreateSvgPrompt] = useState('')
@@ -803,19 +954,82 @@ export function App() {
   const [rail, setRail] = useState<RailTab>('file')
   const railRef = useRef<RailTab>('file')
   railRef.current = rail
-  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
-    try {
-      return localStorage.getItem('vanta-theme') === 'dark' ? 'dark' : 'light'
-    } catch {
-      return 'light'
+  // Kit instances already on the canvas resolve against the built-in kits.
+  useEffect(() => {
+    uiKits()
+  }, [])
+  useEffect(() => {
+    const open = (event: Event) => {
+      const tab = (event as CustomEvent<RailTab>).detail
+      if (tab) setRail(tab)
     }
-  })
+    window.addEventListener('scobe:open-rail', open)
+    return () => window.removeEventListener('scobe:open-rail', open)
+  }, [])
+  // Light / Dark / System lives in Settings → Preferences; System follows the OS.
+  const [theme, setTheme] = useState<'light' | 'dark'>(initialMode)
+  useAccountProfile()
+  // Picking a theme sets the open file's page backgrounds to follow it (the theme's canvas colour, light and dark).
+  // You can still set a page colour afterwards; it stays until you pick a theme again.
+  const [, setThemeStyleVersion] = useState(0)
+  useEffect(() => {
+    const onThemeStyle = () => {
+      setThemeStyleVersion(value => value + 1)
+      setPages(current => {
+        if (current.every(page => !page.fillHidden && isDefaultPageFill(page))) return current
+        const next = current.map(page => ({ ...page, fill: '#EEEEEE', fillDark: '#2C2C2C', fillHidden: false }))
+        void window.vanta.setPages?.(next, activePageRef.current)
+        return next
+      })
+    }
+    window.addEventListener('scobe:theme-style', onThemeStyle)
+    return () => window.removeEventListener('scobe:theme-style', onThemeStyle)
+  }, [])
+  useEffect(() => watchAppearance(setTheme), [])
   const [view, setView] = useState<'canvas' | 'home' | 'new-tab'>('canvas')
   const [files, setFiles] = useState<ProjectFile[]>([{ id: 'file-1', name: 'Untitled', editedAt: Date.now() }])
+  const [closedFiles,setClosedFiles]=useState(readClosedFiles)
+  const reopeningFileRef=useRef(new Set<string>())
   const [activeFileId, setActiveFileId] = useState('file-1')
+  // Interface sounds: a tick when you select layers, a slightly brighter tick when layers are added. Opening or
+  // switching files is silent (the first load after a switch only sets the baseline).
+  // (Additions are checked first: adding something also selects it, and the add tick should win.)
+  const soundLayers = useRef({ file: '', count: 0, settled: false })
+  useEffect(() => {
+    const seen = soundLayers.current
+    if (seen.file !== activeFileId) {
+      soundLayers.current = { file: activeFileId, count: design.length, settled: false }
+      const timer = window.setTimeout(() => { soundLayers.current.settled = true }, 1500)
+      return () => window.clearTimeout(timer)
+    }
+    if (!seen.settled) { seen.count = design.length; if (design.length) seen.settled = true; return }
+    if (design.length > seen.count) playTick('add')
+    seen.count = design.length
+  }, [design, activeFileId])
+  const soundSelection = useRef('')
+  useEffect(() => {
+    const key = designSelectedIds.join(',')
+    if (key && key !== soundSelection.current) playTick('select')
+    soundSelection.current = key
+  }, [designSelectedIds])
   const [actionAnchor, setActionAnchor] = useState<DOMRect | null>(null)
   const [chatInput, setChatInput] = useState('')
-  const [chats, setChats] = useState<ChatSession[]>(() => [createChatSession()])
+  const voiceSubmitRef = useRef<(text: string) => void | Promise<void>>(() => undefined)
+  const voiceCommandsRef = useRef<ReturnType<typeof createVoiceCommandQueue> | null>(null)
+  if (!voiceCommandsRef.current) voiceCommandsRef.current = createVoiceCommandQueue(text => voiceSubmitRef.current(text))
+  const [chats, setChats] = useState<ChatSession[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem('scobe:chats:v1') || 'null')
+      if (Array.isArray(saved) && saved.length && saved.every(chat => typeof chat.id === 'string' && typeof chat.title === 'string' && Array.isArray(chat.messages) && chat.messages.every((m: ChatSession['messages'][number]) => ['user', 'assistant', 'system'].includes(m.role) && typeof m.text === 'string'))) return saved
+    } catch { /* Start a fresh conversation if local history is unavailable. */ }
+    return [createChatSession()]
+  })
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try { localStorage.setItem('scobe:chats:v1', JSON.stringify(chats, (key,value) => key === 'checkpoint' && value ? checkpointMetadata(value) : value)) } catch { /* Storage can be full or unavailable. */ }
+    }, 500)
+    return () => window.clearTimeout(timer)
+  }, [chats])
   const [activeChatId, setActiveChatId] = useState<string | null>(null)
   const [agentBusy, setAgentBusy] = useState(false)
   const [pages, setPages] = useState<DesignPage[]>([{ ...DEFAULT_PAGE }])
@@ -823,12 +1037,32 @@ export function App() {
   const [pageQuery, setPageQuery] = useState('')
   const [leftOpen, setLeftOpen] = useState(true)
   const [rightOpen, setRightOpen] = useState(true)
-  const [leftWidth, setLeftWidth] = useState(268)
-  const [rightWidth, setRightWidth] = useState(241)
+  useEffect(()=>{const open=()=>setRightOpen(true);window.addEventListener('scobe:ruler-panel-open',open);return()=>window.removeEventListener('scobe:ruler-panel-open',open)},[])
+  const [chatBrowserFullscreen, setChatBrowserFullscreen] = useState(false)
+  const [chatBrowserMaxWidth, setChatBrowserMaxWidth] = useState(380)
+  const [chatSidebarOpen, setChatSidebarOpen] = useState(() => localStorage.getItem('scobe:chat-browser-open') !== 'false')
+  const [chatSidebarWidth, setChatSidebarWidth] = useState(() => Math.max(260, Math.min(680, Number(localStorage.getItem('scobe:chat-browser-width')) || 380)))
+  const [chatBrowserTabs, setChatBrowserTabs] = useState(() => {
+    const restored = restoreChatBrowserTabs(localStorage.getItem(CHAT_BROWSER_TABS_KEY))
+    return restored.length ? restored : [newChatBrowserTab()]
+  })
+  const [chatBrowserActiveId, setChatBrowserActiveId] = useState(() => localStorage.getItem('scobe:chat-browser-active') || '')
+  const activeChatBrowserId = chatBrowserTabs.some(tab => tab.id === chatBrowserActiveId) ? chatBrowserActiveId : chatBrowserTabs[0]?.id || ''
+  const chatBrowserLayoutRef = useRef({ tabs: chatBrowserTabs, activeId: activeChatBrowserId, visible: false })
+  chatBrowserLayoutRef.current = { tabs: chatBrowserTabs, activeId: activeChatBrowserId, visible: false }
+  const chatContentRef = useRef<HTMLDivElement>(null)
+  const researchHoleRef = useRef<HTMLDivElement | null>(null)
+  const chatNavigationsRef = useRef(new Map<string, string>())
+  const [leftWidth, setLeftWidth] = useState(288)
+  const [rightWidth, setRightWidth] = useState(272)
   // Don't restore an active agent session — MCP gate must run before sidebar access.
   const [codingActive, setCodingActive] = useState<ReturnType<typeof loadCodingAgents>['active']>(null)
   const [codingRecents, setCodingRecents] = useState(() => loadCodingAgents().recents)
   const [codingPopup, setCodingPopup] = useState(false)
+  const [canvasBuildNotice, setCanvasBuildNotice] = useState(false)
+  const [chatPane, setChatPane] = useState<'chat' | 'history'>('chat')
+  const [chatAttachments, setChatAttachments] = useState<ChatAttachment[]>([])
+  const closeCanvasBuildNotice = useCallback(() => setCanvasBuildNotice(false), [])
   const [tabsPopup, setTabsPopup] = useState(false)
   const [codingFullscreen, setCodingFullscreen] = useState(false)
   const [codingAgentUrl, setCodingAgentUrl] = useState('')
@@ -850,8 +1084,8 @@ export function App() {
   const [commentsQuery, setCommentsQuery] = useState('')
   const [commentsShowResolved, setCommentsShowResolved] = useState(false)
   const [resolveToastId, setResolveToastId] = useState<string | null>(null)
-  const [copyToast, setCopyToast] = useState<string | null>(null)
-  const copyToastTimerRef = useRef<number | null>(null)
+  const [repositoryBuildStatus, setRepositoryBuildStatus] = useState('')
+  const setCopyToast = (_text?: string | null | ((current: string | null) => string | null | '')) => {}
   const activeCommentIdRef = useRef<string | null>(null)
   const canvasRef = useRef<HTMLDivElement>(null)
   const worldRef = useRef<HTMLDivElement>(null)
@@ -922,12 +1156,15 @@ export function App() {
   })
   const persistTimer = useRef<number | null>(null)
   const thumbTimer = useRef<number | null>(null)
+  const capturesInFlight = useRef(new Set<string>())
   const activeFileIdRef = useRef(activeFileId)
   const designsByFileRef = useRef<Record<string, DesignNode[]>>({ 'file-1': [] })
   const pagesRef = useRef(pages)
   const activePageRef = useRef(activePageId)
   const draftRef = useRef<DesignNode | null>(null)
   const onCanvasRef = useRef(true)
+  const agentChatRef = useRef<string | null>(null)
+  const agentTextRef = useRef('')
   const historyRef = useRef<Array<{ role: 'user' | 'assistant'; text: string }>>([])
   const activeChatIdRef = useRef<string | null>(activeChatId)
   const chatHistories = useRef(new Map<string, Array<{ role: 'user' | 'assistant'; text: string }>>())
@@ -954,9 +1191,13 @@ export function App() {
   pagesRef.current = pages
   activePageRef.current = activePageId
   activeFileIdRef.current = activeFileId
+  document.documentElement.dataset.variableFileId = activeFileId || 'default'
+
+  useEffect(()=>{const bind=(event:Event)=>{const {id,field}=(event as CustomEvent).detail;const state=readVariables(activeFileIdRef.current||'default'),variable=state.variables.find(v=>v.id===id);if(id&&!variable)return;const ids=new Set(designSelectedRef.current);persistDesign(designRef.current.map(node=>{if(!ids.has(node.id)||(id&&!canBindVariable(variable!,field,node)))return node;const bindings={...node.variableBindings};if(id)bindings[field]=id;else delete bindings[field];return{...node,variableBindings:bindings}}))};window.addEventListener('scobe:bind-variable',bind);return()=>window.removeEventListener('scobe:bind-variable',bind)},[])
+
   const resolvedChatId = activeChatId || chats[0]?.id || ''
   activeChatIdRef.current = resolvedChatId
-  onCanvasRef.current = view === 'canvas' && rail !== 'chat'
+  onCanvasRef.current = view === 'canvas' && rail !== 'variables'
   codingFullscreenRef.current = codingFullscreen
   sideBrowsersRef.current = sideBrowsers
   dockedTabRef.current = dockedTab
@@ -1034,7 +1275,7 @@ export function App() {
     setLeftOpen(true)
     setRightOpen(false)
     clearAgentFsToolbarTimer()
-    const toolbarOnScreen = view === 'canvas' && rail !== 'chat' && !toolbarHiddenForAgentFs
+    const toolbarOnScreen = view === 'canvas' && !toolbarHiddenForAgentFs
     if (reduceMotion || !toolbarOnScreen) {
       setToolbarHiddenForAgentFs(true)
       setCodingFullscreen(true)
@@ -1095,7 +1336,7 @@ export function App() {
     // Already waiting on toolbar exit — don't stack another pending open.
     if (agentFsPending.current === 'side-enter') return
 
-    const toolbarOnScreen = view === 'canvas' && rail !== 'chat' && !toolbarHiddenForAgentFs
+    const toolbarOnScreen = view === 'canvas' && !toolbarHiddenForAgentFs
     if (reduceMotion || !toolbarOnScreen || sideBrowsersRef.current.length > 0) {
       finishOpen()
       return
@@ -1148,6 +1389,19 @@ export function App() {
       const target = isSidebarBrowserId(tabId) ? tabId : windowId
       void window.vanta.focus(target)
       requestAnimationFrame(() => syncLayout())
+      return
+    }
+    // A tab docked in the side panel: picking another tab from the panel's tab strip swaps that tab
+    // into the panel (staying full screen if it is), instead of only activating it back on the canvas.
+    if (dockedTabRef.current && dockedTabRef.current.tabId !== tabId) {
+      const next = { windowId, tabId }
+      dockedTabRef.current = next
+      setDockedTab(next)
+      patchFrame(windowId, { activeTabId: tabId })
+      void window.vanta.activateTab(windowId, tabId).then(() => {
+        void window.vanta.focus(tabId)
+        requestAnimationFrame(() => syncLayout())
+      })
       return
     }
     // Canvas tab: pull it to the front like Chrome.
@@ -1229,9 +1483,57 @@ export function App() {
     void window.vanta.closeTab(windowId, tabId)
   }
 
+  const discardRepositoryFrameState = (windowIds: string[]) => {
+    const ids = new Set(windowIds)
+    if (!ids.size) return
+    if (ids.has(repositoryDesignRef.current || '')) setRepositoryDesign(null)
+    const next = designRef.current.filter((node) => !node.liveSourceFrame || !ids.has(node.liveSourceFrame))
+    if (next.length !== designRef.current.length) {
+      persistDesign(next, { preserveLayout: true, skipComponentSync: true, skipHistory: true })
+    }
+    let baselinesChanged = false
+    for (const id of windowIds) {
+      if (repositoryBaselines.current[id]) {
+        delete repositoryBaselines.current[id]
+        baselinesChanged = true
+      }
+    }
+    if (baselinesChanged) {
+      try { localStorage.setItem('scobe:repository-baselines', JSON.stringify(repositoryBaselines.current)) } catch {}
+    }
+    setRepositoryBefore((current) => {
+      let changed = false
+      const nextBefore = { ...current }
+      for (const id of windowIds) {
+        if (id in nextBefore) {
+          delete nextBefore[id]
+          changed = true
+        }
+      }
+      return changed ? nextBefore : current
+    })
+  }
+
+  /** Wait for the BrowserFrame hole to remount before syncing — avoids lag-detach blank pages. */
+  const remountRepositoryLive = (id: string, frame?: { x: number; y: number; width: number; height: number }) => {
+    setRepositoryDesign(null)
+    selectBrowsers([id])
+    const attach = (tries = 0) => {
+      if (holes.current.get(id) || tries > 45) {
+        syncLayout()
+        if (frame) nudgeIntoView(frame.x, frame.y, frame.width, frame.height + FRAME_CHROME_HEIGHT)
+        return
+      }
+      requestAnimationFrame(() => attach(tries + 1))
+    }
+    requestAnimationFrame(() => attach(0))
+  }
+  remountRepositoryLiveRef.current = remountRepositoryLive
+
   const closeBrowserWindow = (windowId: string) => {
     holes.current.delete(windowId)
     if (dockedTabRef.current?.windowId === windowId) undockBrowserTab()
+    discardRepositoryFrameState([windowId])
     const next = browsersRef.current.filter((item) => item.id !== windowId)
     browsersRef.current = next
     setBrowsers(next)
@@ -1302,12 +1604,16 @@ export function App() {
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme)
+    // Repaint the theme style for this mode (and remember a moon-button switch as an explicit Light/Dark choice).
+    syncThemeMode(theme)
     try {
       localStorage.setItem('vanta-theme', theme)
     } catch {
       /* ignore */
     }
     void window.vanta.setTheme?.(theme)
+    // Soft maroon tokens differ for light vs dark Dev Mode.
+    hydrateDevModeDom()
   }, [theme])
 
   const selected = browsers.find((frame) => frame.id === selectedId) || null
@@ -1322,8 +1628,29 @@ export function App() {
 
   const designSelectedId = designSelectedIds[designSelectedIds.length - 1] || null
 
-  const pageNodes = design.filter((node) => (node.pageId || DEFAULT_PAGE.id) === activePageId)
-  const layers: LayerItem[] = (() => {
+  const repositoryNodeIsShown = (node:DesignNode,designId:string|null,compareId:string|null=null) => baseRepositoryNodeIsShown(node,designId,compareId) || !!browsersRef.current.find(frame=>frame.id===node.liveSourceFrame)?.liveRepository?.flowDesign
+  const pageNodes = useMemo(() => expandRepositoryDesignFrames(design.filter((node) => (node.pageId || DEFAULT_PAGE.id) === activePageId && repositoryNodeIsShown(node, repositoryDesign, repositoryCompare ? selectedId : null))), [design, activePageId, repositoryDesign, repositoryCompare, selectedId, browsers])
+  const [canvasSize, setCanvasSize] = useState({ width: 0, height: 0 })
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || view !== 'canvas') return
+    const update = () => {
+      const width = canvas.clientWidth
+      const height = canvas.clientHeight
+      setCanvasSize((old) => old.width === width && old.height === height ? old : { width, height })
+    }
+    update()
+    const observer = new ResizeObserver(update)
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [view])
+  const paintIndex = useMemo(() => indexRepositoryCanvas(
+    view !== 'canvas' ? [] : commentsShowResolved ? pageNodes : pageNodes.filter((node) => node.type !== 'comment' || !node.resolved)
+  ), [view, pageNodes, commentsShowResolved])
+  const canvasNodes = useMemo(() => visibleRepositoryCanvas(paintIndex, camera, canvasSize, designSelectedIds),
+    [paintIndex, camera, canvasSize, designSelectedIds])
+  const layers: LayerItem[] = useMemo(() => {
+    if (view !== 'canvas') return []
     const byParent = new Map<string | null, DesignNode[]>()
     for (const node of pageNodes) {
       const key = node.parentId || null
@@ -1336,9 +1663,12 @@ export function App() {
       const kids = byParent.get(parentId) || []
       for (let i = kids.length - 1; i >= 0; i--) {
         const node = kids[i]
+        if (node.type === 'comment') continue
         items.push({
           id: node.id,
           kind: node.type,
+          previewNode: node,
+          previewNodes: pageNodes,
           name:
             node.name ||
             node.text ||
@@ -1347,6 +1677,8 @@ export function App() {
           textOnPath: isTextOnPath(node),
           vector: node.type === 'image' && Boolean(node.svgMarkup?.trim()),
           depth,
+          parentId: node.parentId || null,
+          container: node.type === 'frame' || node.type === 'section',
           hidden: node.visible === false,
           locked: Boolean(node.locked)
         })
@@ -1364,7 +1696,7 @@ export function App() {
       })
     }
     return items
-  })()
+  }, [view, pageNodes, browsers, designSelectedIds, selectedBrowserIds])
 
   const selectBrowsers = (ids: string[]) => {
     selectedBrowserRef.current = ids
@@ -1378,21 +1710,26 @@ export function App() {
     setSelectedId(null)
   }
 
-  const captureActiveFileThumbnail = useCallback(async (fileId?: string) => {
+  const captureActiveFileThumbnail = useCallback(async (fileId?: string, force = false) => {
     const id = fileId || activeFileIdRef.current
-    if (!id) return
+    if (!id || capturesInFlight.current.has(id)) return
+    const design = designsByFileRef.current[id] || designRef.current
+    // Keep its last preview rather than constructing a large SVG on the UI thread.
+    if (!force && design.length > 5000 && !design.some(node => node.isFileThumbnail && node.type === 'frame')) return
+    capturesInFlight.current.add(id)
     try {
       const page =
         pagesRef.current.find((item) => item.id === activePageRef.current) || pagesRef.current[0]
-      const design = designsByFileRef.current[id] || designRef.current
       const pageId = activePageRef.current
       const lightUrl = await renderPageThumbnailDataUrl(design, pageId, {
+        frameId: design.find(node => node.isFileThumbnail && node.type === 'frame')?.id,
         theme: 'light',
         pageFill: resolvePageFill(page || { fill: '#EEEEEE' }, 'light')
       })
       // Separate tasks so a heavy page never blocks input for both renders at once.
       await new Promise<void>((resolve) => window.requestIdleCallback(() => resolve(), { timeout: 2000 }))
       const darkUrl = await renderPageThumbnailDataUrl(design, pageId, {
+        frameId: design.find(node => node.isFileThumbnail && node.type === 'frame')?.id,
         theme: 'dark',
         pageFill: resolvePageFill(page || { fill: '#EEEEEE', fillDark: '#2C2C2C' }, 'dark')
       })
@@ -1410,6 +1747,8 @@ export function App() {
       )
     } catch {
       // Rasterize can fail on exotic fills; keep the previous thumb.
+    } finally {
+      capturesInFlight.current.delete(id)
     }
   }, [])
 
@@ -1439,9 +1778,63 @@ export function App() {
   const logCanvasHistory = (text: string) => {
     setChats(current => current.map(chat => chat.id === activeChatIdRef.current ? { ...chat, messages: [...chat.messages, { role: 'assistant' as const, text }] } : chat))
   }
+
+  // Version timeline for the Chat › History panel: one entry per settled change, newest first.
+  const [canvasHistory, setCanvasHistory] = useState<HistoryEntry[]>([])
+  const canvasHistoryRef = useRef<HistoryEntry[]>([])
+  const historyPendingRef = useRef<{ nodes: DesignNode[]; source: HistorySource; label?: string } | null>(null)
+  const historyTimerRef = useRef<number | null>(null)
+  const commitCanvasHistory = (entries: HistoryEntry[]) => {
+    canvasHistoryRef.current = entries
+    setCanvasHistory(entries)
+  }
+  const resetCanvasHistory = (nodes: DesignNode[]) => {
+    if (historyTimerRef.current) window.clearTimeout(historyTimerRef.current)
+    historyTimerRef.current = null
+    historyPendingRef.current = null
+    commitCanvasHistory([
+      { id: crypto.randomUUID(), at: Date.now(), label: 'Opened the file', source: 'you', snapshot: structuredClone(nodes) }
+    ])
+  }
+  const flushCanvasHistory = () => {
+    historyTimerRef.current = null
+    const pending = historyPendingRef.current
+    historyPendingRef.current = null
+    if (!pending) return
+    const entries = canvasHistoryRef.current
+    const label = pending.label || (entries[0] ? describeDesignChange(entries[0].snapshot, pending.nodes) : 'Started the file')
+    if (!label) return
+    const entry: HistoryEntry = {
+      id: crypto.randomUUID(),
+      at: Date.now(),
+      label,
+      source: pending.source,
+      snapshot: structuredClone(pending.nodes)
+    }
+    commitCanvasHistory([entry, ...entries].slice(0, 80))
+  }
+  /** Bursts (a drag, an agent's run of tool calls) settle into one entry. */
+  const noteDesignChange = (nodes: DesignNode[], source: HistorySource, label?: string) => {
+    // Preserve each Jev edit instead of overwriting it with another debounced change.
+    if (source === 'chat' || historyPendingRef.current?.source === 'chat') {
+      if (historyTimerRef.current) window.clearTimeout(historyTimerRef.current)
+      flushCanvasHistory()
+    }
+    historyPendingRef.current = { nodes, source, label: label || historyPendingRef.current?.label }
+    if (source === 'chat') { flushCanvasHistory(); return }
+    if (historyTimerRef.current) window.clearTimeout(historyTimerRef.current)
+    historyTimerRef.current = window.setTimeout(flushCanvasHistory, 600)
+  }
+  const noteDesignChangeRef = useRef(noteDesignChange)
+  noteDesignChangeRef.current = noteDesignChange
+  const resetCanvasHistoryRef = useRef(resetCanvasHistory)
+  resetCanvasHistoryRef.current = resetCanvasHistory
   const pushDesignHistory = (snapshot: DesignNode[]) => {
     designUndoPastRef.current.push(structuredClone(snapshot))
-    if (designUndoPastRef.current.length > 80) designUndoPastRef.current.shift()
+    // Every undo step is a full copy of the canvas, so big canvases keep fewer steps
+    // (about 200k layers in total) instead of holding 80 copies in memory.
+    const maxSteps = Math.max(10, Math.min(80, Math.floor(200_000 / Math.max(1, snapshot.length))))
+    while (designUndoPastRef.current.length > maxSteps) designUndoPastRef.current.shift()
     designUndoFutureRef.current = []
     refreshHistory(value => value + 1)
     logCanvasHistory('Canvas change recorded. Use Undo to restore the previous version.')
@@ -1476,6 +1869,7 @@ export function App() {
     if (!prev) return
     designUndoFutureRef.current.push(structuredClone(designRef.current))
     applyDesignSnapshot(prev)
+    noteDesignChange(prev, 'you', 'Undid a change')
     refreshHistory(value => value + 1)
     logCanvasHistory('Undid the last canvas change.')
   }
@@ -1486,14 +1880,20 @@ export function App() {
     if (!next) return
     designUndoPastRef.current.push(structuredClone(designRef.current))
     applyDesignSnapshot(next)
+    noteDesignChange(next, 'you', 'Redid a change')
     refreshHistory(value => value + 1)
     logCanvasHistory('Redid the canvas change.')
   }
 
-  const persistDesign = (next: DesignNode[], opts?: { skipReflow?: boolean; skipHistory?: boolean; fromJev?: boolean }) => {
+  const persistDesign = (
+    next: DesignNode[],
+    opts?: { skipReflow?: boolean; preserveLayout?: boolean; skipHistory?: boolean; skipComponentSync?: boolean; fromJev?: boolean; historyLabel?: string }
+  ) => {
     // A hand edit while words sit in the chat composer clears them and their unsent preview.
     if (!opts?.fromJev) next = discardJevDraftRef.current(next)
-    const flowed = opts?.skipReflow ? next : reflowAutoLayout(next)
+    const resolved = opts?.skipComponentSync ? next : applyComponentProperties(applyVariableBindings(syncComponentInstances(designRef.current,next,componentSources()),readVariables(activeFileIdRef.current||'default')))
+    next = resolved.map((node,index)=>node!==next[index]&&node.type==='text'?remeasureText(node):node)
+    const flowed = opts?.skipReflow || opts?.preserveLayout ? next : reflowAutoLayout(next)
     if (!opts?.skipHistory && !designHistoryLockRef.current && !isDesignGenerationBusy()) {
       if (opts?.skipReflow) {
         // First move/resize tick in a gesture: snapshot the pre-gesture tree once.
@@ -1508,17 +1908,44 @@ export function App() {
         designHistoryGestureRef.current = false
       }
     }
+    if (flowed.length < designRef.current.length || !opts?.skipReflow) {
+      const kept = new Set(flowed.map((node) => node.id))
+      const now = Date.now()
+      for (const node of designRef.current) if (!kept.has(node.id)) locallyDeleted.set(node.id, now)
+      if (locallyDeleted.size > 2000) for (const [id, at] of locallyDeleted) if (now - at > 10000) locallyDeleted.delete(id)
+    }
     designRef.current = flowed
     setDesign(flowed)
     const fileId = activeFileIdRef.current
     if (fileId) designsByFileRef.current[fileId] = flowed
+    if (!opts?.skipHistory) noteDesignChange(flowed, opts?.fromJev ? 'chat' : 'you', opts?.historyLabel)
     if (opts?.skipReflow) return
     if (persistTimer.current) window.clearTimeout(persistTimer.current)
     persistTimer.current = window.setTimeout(() => {
-      sendDesignToMain(flowed)
+      persistTimer.current = null
+      // Latest state, not this call's snapshot: an agent broadcast may have landed during the debounce.
+      sendDesignToMain(designRef.current)
       scheduleThumbnailCapture()
     }, 200)
   }
+
+  useEffect(() => {
+    const update=(event:Event)=>{
+      if((event as CustomEvent<string>).detail!==(activeFileIdRef.current||'default'))return
+      const next=applyVariableBindings(designRef.current,readVariables(activeFileIdRef.current||'default'))
+      if(next.some((node,index)=>node!==designRef.current[index]))persistDesign(next.map(node=>node.type==='text'?remeasureText(node):node))
+    }
+    window.addEventListener('scobe:variables-updated',update)
+    return()=>window.removeEventListener('scobe:variables-updated',update)
+  }, [])
+
+  useEffect(()=>{
+    const fileId=activeFileId||'default',state=readVariables(fileId),next=applyVariableAppearance(state,theme)
+    const themedNodes=applyLayerVariableAppearance(designRef.current,next,theme)
+    if(next!==state)writeVariables(fileId,next)
+    const resolved=applyVariableBindings(themedNodes,next)
+    if(resolved.some((node,index)=>node!==designRef.current[index]))persistDesign(resolved,{skipHistory:true})
+  },[theme,activeFileId])
 
   const liftPendingFlexChildren = () => {
     const roots = pendingLiftRef.current
@@ -1664,11 +2091,34 @@ export function App() {
     return () => window.removeEventListener('vanta:image-crop', open)
   }, [])
 
+  // Paste a Snapshot copied by the Scobe Snapshot Chrome extension as editable layers.
+  const layerPasteTimerRef = useRef(0)
+  useEffect(() => {
+    const onPaste = (event: ClipboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+      const snapshot = readClipboardSnapshot(event.clipboardData?.getData('text/plain'))
+      if (!snapshot) return
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      window.clearTimeout(layerPasteTimerRef.current)
+      pasteSnapshotRef.current(`extension-${crypto.randomUUID()}`, snapshot.tree)
+    }
+    // Capture phase, so this runs before the browser version's pasted-HTML handler.
+    document.addEventListener('paste', onPaste, true)
+    return () => document.removeEventListener('paste', onPaste, true)
+  }, [])
+
   // Selecting something else applies the crop (Figma).
   useEffect(() => {
     const session = cropSessionRef.current
     if (session && !designSelectedIds.includes(session.nodeId)) finishImageCropRef.current(true)
   }, [designSelectedIds])
+
+  const moveLayersInPanel = (ids: string[], target: LayerDropTarget) => {
+    const next = moveLayers(designRef.current, ids, target)
+    if (next) persistDesign(next)
+  }
 
   const reorderDesignChildren = (parentId: string, orderedIds: string[], parentPatch?: Partial<DesignNode>) => {
     const kidIds = new Set(orderedIds)
@@ -1698,6 +2148,7 @@ export function App() {
       const canvas = canvasRef.current
       return {
         nodes: designRef.current,
+        fileId: activeFileIdRef.current || undefined,
         pageId: activePageRef.current,
         defaultPageId: DEFAULT_PAGE.id,
         pointerId: null,
@@ -1727,7 +2178,7 @@ export function App() {
                 title: chat.title === 'New chat' ? request.slice(0, 42) : chat.title,
                 messages: [
                   ...chat.messages,
-                  { role: 'user', text: request },
+                  { role: 'user', text: request, createdAt: Date.now(), canvasEditId: decisionId },
                   { role: 'assistant', text: '', jevId: decisionId }
                 ]
               }
@@ -1736,7 +2187,62 @@ export function App() {
       })
     }
   })
-  const jevThread = { onUndo: jev.undo }
+  const revertCanvasEdit = async (id: string, decision?: import('./jevEngine').JevDecision) => {
+    if (decision?.checkpoint?.fileId && decision.checkpoint.fileId !== activeFileIdRef.current) { setCopyToast('Open the original canvas file to revert this edit.'); return }
+    const restored = await jev.undo(id, decision?.checkpoint)
+    if (!restored) { setCopyToast('This older edit has no saved checkpoint.'); return }
+    setChats(current => current.map(chat => ({ ...chat, messages: chat.messages.map(message => {
+      const d = message.jev
+      if (!d || !(d.id === id || decision?.checkpoint && d.checkpoint && d.checkpoint.fileId === decision.checkpoint.fileId && d.checkpoint.createdAt >= decision.checkpoint.createdAt)) return message
+      return { ...message, jev: { ...d, status: 'undone' as const } }
+    }) })))
+  }
+  const [quickEditsEnabled,setQuickEditsEnabled] = useState(false)
+  const [quickEditsComposer,setQuickEditsComposer] = useState(()=>localStorage.getItem('scobe:quick-edits-composer')==='true')
+  useEffect(()=>{
+    if(view!=='canvas')return
+    const canvas=canvasRef.current
+    if(!canvas)return
+    const profile=document.querySelector<HTMLElement>(rightOpen?'.rightbar .sidebar-profile-trigger':'.sidebar-ui-chip.right .sidebar-profile-trigger')
+    if(!profile)return
+    // The file-name row (left) and the profile row (right) keep their own natural position so the two sidebars line up;
+    // the quick-edits chip is placed by CSS: 16px below the ruler, like its 16px gap from the right edge.
+    const rows:HTMLElement[]=[]
+    const align=()=>{
+      const frame=canvas.getBoundingClientRect()
+      const rulers=canvas.querySelector<HTMLElement>('.canvas-rulers')
+      const inset=rulers&&getComputedStyle(rulers).display!=='none'?20:0
+      for(const item of rows){
+        const top=Math.max(0,frame.top+16+inset-item.getBoundingClientRect().top)
+        item.style.boxSizing='border-box';item.style.paddingTop=`${top}px`;item.style.paddingBottom='8px';item.style.height=`${top+28+8}px`
+      }
+    }
+    align()
+    const observer=new ResizeObserver(align)
+    observer.observe(canvas);observer.observe(profile)
+    const sidebar=profile.closest('.rightbar');if(sidebar)observer.observe(sidebar)
+    window.addEventListener('resize',align)
+    const settings=()=>requestAnimationFrame(align)
+    window.addEventListener('scobe:canvas-view-settings',settings)
+    const settled=window.setTimeout(align,360)
+    return()=>{observer.disconnect();clearTimeout(settled);window.removeEventListener('resize',align);window.removeEventListener('scobe:canvas-view-settings',settings);for(const item of rows){item.style.boxSizing='';item.style.paddingTop='';item.style.paddingBottom='';item.style.height=''}}
+  },[view,rightOpen,leftOpen])
+  const toggleQuickEdits = () => {
+    if(quickEditsEnabled){setQuickEditsEnabled(false);jev.voice.stop();jev.setPicking(false);jev.clearTarget();return}
+    setQuickEditsEnabled(true)
+    jev.clearTarget();jev.setPicking(true)
+    designSelectedRef.current=[];setDesignSelectedIds([]);selectBrowsers([])
+    setTool('pointer');setHandMode(false)
+    void jev.voice.start()
+  }
+  useEffect(()=>{
+    if(quickEditsEnabled&&(view!=='canvas'||!jev.picking)){jev.voice.stop();setQuickEditsEnabled(false)}
+  },[quickEditsEnabled,view,jev.picking,jev.voice.stop])
+  const jevThread = { conversationId: resolvedChatId, onUndo: revertCanvasEdit, onEdit: (index: number, text: string) => { void sendChat(text, index) } }
+  const jevHistoryMessages = canvasEditHistory(chats)
+  const displayedChatMessages = chatPane === 'history' ? jevHistoryMessages : chatLog
+  const displayedThreadHandlers = chatPane === 'history' ? { onUndo: revertCanvasEdit, conversationId: 'jev-edit-history', alwaysShowActions: true } : jevThread
+
   discardJevDraftRef.current = jev.discardForManualEdit
 
   // Copy each finished decision into its chat message so history survives after Jev drops old decisions.
@@ -1765,24 +2271,39 @@ export function App() {
     })
   }, [jev.decisions])
   const jevComposer = {
+    mode: (rail === 'chat' || chatPoppedOut ? 'chat' : 'design') as 'design' | 'chat',
+    attachments: chatAttachments,
+    conversations: chats.filter(chat => chat.id !== resolvedChatId && chat.messages.length).map(chat => ({ id: chat.id, title: chat.title })),
+    onAttachFiles: async (kind: 'files' | 'folder') => {
+      try {
+        const items = await window.vanta.pickChatAttachments(kind)
+        const next = [...chatAttachments, ...items].slice(0, 8)
+        if (next.reduce((total, item) => total + (item.image?.data.length || 0), 0) > 6_000_000) {
+          throw Error('These images are too large to send together. Attach fewer or smaller images.')
+        }
+        setChatAttachments(next)
+      } catch (error) { setCopyToast(error instanceof Error ? error.message : 'Could not attach files. Please try again.') }
+    },
+    onRemoveAttachment: (id: string) => setChatAttachments(current => current.filter(item => item.id !== id)),
+    onAttachConversation: (id: string) => {
+      const chat = chats.find(item => item.id === id)
+      if (!chat) return
+      const item: ChatAttachment = { id: `chat:${id}`, name: chat.title, kind: 'conversation', content: chat.messages.filter(message => message.role !== 'system').slice(-16).map(message => `${message.role}: ${message.text}`).join('\n\n').slice(-24000) }
+      setChatAttachments(current => [...current.filter(existing => existing.id !== item.id), item].slice(0, 8))
+    },
+    chatModel: resolveChatModel(activeChat?.model),
+    onChatModel: (model: ChatModelId) => setChats(current => current.map(chat => chat.id === resolvedChatId ? { ...chat, model } : chat)),
     on: jev.on,
     onToggle: jev.setOn,
     micOn: jev.voice.active,
     onMic: jev.toggleMic,
-    onDraft: jev.preview,
+    onDraft: () => undefined,
     onApplyDraft: (text: string) => {
       setChatInput('')
-      jev.apply(text)
+      void sendChat(text)
     },
     picking: jev.picking,
-    onTogglePick: () => {
-      const next = !jev.picking
-      jev.setPicking(next)
-      if (next) {
-        setTool('pointer')
-        setHandMode(false)
-      }
-    },
+    onTogglePick: toggleQuickEdits,
     selectionCount:
       designSelectedIds.length > 0 ? designSelectedIds.length : jev.pointerId ? 1 : 0,
     pointerLabel: jev.pointerLabel,
@@ -1814,13 +2335,13 @@ export function App() {
     if (typeof window.vanta.onRpc !== 'function') return
     const target = (id: string | undefined) => {
       const nodes = designRef.current
-      const onPage = nodes.filter((node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current)
+      const onPage = nodes.filter((node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null))
       // No id: the most recently added top-level frame on this page, which is usually what was just built.
       const node = id
         ? nodes.find((item) => item.id === id)
         : [...onPage].reverse().find((item) => !item.parentId && (item.type === 'frame' || item.type === 'section'))
       if (!node) throw new Error(id ? `No layer with id ${id}.` : 'There is no frame on this page to render.')
-      return { node, nodes, onPage: (node.pageId || DEFAULT_PAGE.id) === activePageRef.current }
+      return { node, nodes, onPage: (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null) }
     }
     let savedCamera: Camera | null = null
     return window.vanta.onRpc(async (method, args) => {
@@ -1902,7 +2423,13 @@ export function App() {
           scale: Math.round(scale * 100) / 100
         }
       }
-      if (method === 'getTokens') return { tokens: tokensForAgents() }
+      if (method === 'getTokens') { const variables=readVariables(activeFileIdRef.current||'default');return {tokens:tokensForAgents(),variables} }
+      if (method === 'placeDesignSystem') return placeDesignSystemRef.current((args as { system?: string } | undefined)?.system)
+      if (method === 'buildStyleGuide') return placeStyleGuideRef.current(args as { guide: PageStyleGuide; x: number; y: number })
+      if (method === 'layerAction') {
+        const { action, ...rest } = (args || {}) as { action?: string } & Record<string, unknown>
+        return await layerActionRef.current(String(action || ''), rest)
+      }
       throw new Error(`Unknown canvas request: ${method}`)
     })
   }, [])
@@ -2603,6 +3130,7 @@ export function App() {
         pushSvg(event.svg, 0)
       }
       if (event.type === 'error') {
+        if (event.message.includes('Connect your agent to finish the larger canvas task')) setCanvasBuildNotice(true)
         // Never surface cancel/terminate in the composer.
         if (!isQuiverCancelMessage(event.message)) setCreateSvgStatus(event.message)
       }
@@ -2892,13 +3420,61 @@ export function App() {
       })
       return
     }
-    jev.bindDraft(setChatInput)
+    jev.bindVoiceHandlers({
+      onPartial: text => setChatInput(text),
+      onFinal: text => { void voiceCommandsRef.current?.(text).catch(() => setCopyToast('The voice command could not be applied. Your microphone is still listening.')) }
+    })
   }, [createSvgOpen, createSvgBusy, createSvgModel, jev.bindDraft, jev.bindVoiceHandlers])
 
   useEffect(() => {
     jev.syncSelection(designSelectedIds)
   }, [designSelectedIds, jev.syncSelection])
 
+  useEffect(() => {
+    if (!jev.picking) return
+    const ids = jev.pointerId ? [jev.pointerId] : []
+    designSelectedRef.current = ids
+    setDesignSelectedIds(current => current.length === ids.length && current[0] === ids[0] ? current : ids)
+    selectedBrowserRef.current = []
+    setSelectedBrowserIds(current => current.length ? [] : current)
+    setSelectedId(null)
+  }, [jev.picking, jev.pointerId])
+
+  useEffect(()=>{const file=files.find(f=>f.id===activeFileId);if(file)queueComponentFile({id:file.id,name:file.name,nodes:design,variables:readVariables(file.id),updatedAt:Date.now()})},[activeFileId,files,design])
+  useEffect(()=>{for(const file of files)if(file.id!==activeFileId&&designsByFileRef.current[file.id])queueComponentFile({id:file.id,name:file.name,nodes:designsByFileRef.current[file.id],variables:readVariables(file.id),updatedAt:Date.now()})},[files])
+  useEffect(()=>{const upgraded=upgradeIconImages(design);if(upgraded!==design)persistDesign(upgraded,{skipHistory:true})},[design])
+
+  useEffect(() => {
+    const place = (event: Event) => {
+      const detail = (event as CustomEvent).detail as {name:string;svg:string;width:number;height:number;point?:{x:number;y:number}}
+      if (!detail?.svg || !canvasRef.current) return
+      const canvas = canvasRef.current, rect = canvas.getBoundingClientRect()
+      const pos = detail.point ? {x:detail.point.x-rect.left,y:detail.point.y-rect.top} : {x:rect.width/2,y:rect.height/2}
+      const point = screenToWorld(cameraRef.current,pos.x,pos.y)
+      const width=Math.max(1,Math.min(4096,detail.width)),height=Math.max(1,Math.min(4096,detail.height))
+      const svg=sanitizeSvg(detail.svg)
+      const id=crypto.randomUUID()
+      const parent=detail.point ? designRef.current.filter(n=>n.type==='frame'&&!n.locked&&n.pageId===activePageRef.current).map(n=>({node:n,box:resolveWorldRect(n,designRef.current)})).filter(({box})=>point.x>=box.x&&point.x<=box.x+box.width&&point.y>=box.y&&point.y<=box.y+box.height).sort((a,b)=>a.box.width*a.box.height-b.box.width*b.box.height)[0] : undefined
+      const nodes=iconVectorNodes(svg,{id,name:detail.name,x:point.x-width/2-(parent?.box.x||0),y:point.y-height/2-(parent?.box.y||0),width,height,parentId:parent?.node.id,pageId:activePageRef.current})
+      if(!nodes.length){setCopyToast('This SVG has no supported vector paths.');return}
+      persistDesign([...designRef.current,...nodes]);designSelectedRef.current=[id];setDesignSelectedIds([id]);setRightOpen(true)
+    }
+    const drop = (event:DragEvent) => {
+      if(!canvasRef.current?.contains(event.target as Node))return
+      const data=event.dataTransfer?.getData('application/x-scobe-icon')
+      if(!data)return
+      event.preventDefault();event.stopPropagation()
+      try{const {asset,size,color,stroke}=JSON.parse(data);insertIcon(asset,size,color,stroke,{x:event.clientX,y:event.clientY})}catch{/* Ignore unrelated drag data. */}
+    }
+    const over=(event:DragEvent)=>{if(canvasRef.current?.contains(event.target as Node)&&event.dataTransfer?.types.includes('application/x-scobe-icon')){event.preventDefault();event.stopPropagation();event.dataTransfer.dropEffect='copy'}}
+    window.addEventListener('scobe:insert-icon',place);window.addEventListener('drop',drop,true);window.addEventListener('dragover',over,true)
+    return()=>{window.removeEventListener('scobe:insert-icon',place);window.removeEventListener('drop',drop,true);window.removeEventListener('dragover',over,true)}
+  }, [])
+
+  useEffect(()=>{const update=()=>{const next=syncComponentInstances(designRef.current,designRef.current,componentSources());if(JSON.stringify(next)!==JSON.stringify(designRef.current))persistDesign(next)};window.addEventListener('scobe:component-library-updated',update);void listComponentFiles().then(update).catch(()=>{});return()=>window.removeEventListener('scobe:component-library-updated',update)},[])
+  useEffect(()=>{const updated=(e:Event)=>{const id=(e as CustomEvent<string>).detail,file=files.find(f=>f.id===id);if(file)queueComponentFile({id,name:file.name,nodes:id===activeFileIdRef.current?designRef.current:designsByFileRef.current[id]||[],variables:readVariables(id),updatedAt:Date.now()})};window.addEventListener('scobe:variables-updated',updated);return()=>window.removeEventListener('scobe:variables-updated',updated)},[files])
+  const librarySeededRef=useRef(false)
+  useEffect(()=>{if(rail==='assets'&&!librarySeededRef.current){librarySeededRef.current=true;void seedClosedComponentFiles().catch(()=>{})}},[rail])
   const rememberActiveDesign = () => {
     const fileId = activeFileIdRef.current
     if (!fileId) return
@@ -2906,6 +3482,7 @@ export function App() {
   }
 
   const applyFileDesign = (fileId: string, nodes?: DesignNode[]) => {
+    if(persistTimer.current){window.clearTimeout(persistTimer.current);persistTimer.current=null}
     const next = nodes ?? designsByFileRef.current[fileId] ?? []
     designsByFileRef.current[fileId] = next
     designRef.current = next
@@ -2913,8 +3490,35 @@ export function App() {
     setDesignSelectedIds([])
     setDraft(null)
     clearDesignHistory()
+    resetCanvasHistory(next)
     sendDesignToMain(next)
   }
+
+  const restoreCanvasVersion = (id: string) => {
+    const entries = canvasHistoryRef.current
+    const entry = entries.find((item) => item.id === id)
+    if (!entry || entry === entries[0]) return
+    const time = new Date(entry.at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+    const snapshot = structuredClone(entry.snapshot)
+    persistDesign(snapshot, { historyLabel: `Restored the version from ${time}` })
+    setDesignSelectedIds((ids) => ids.filter((nodeId) => snapshot.some((node) => node.id === nodeId)))
+  }
+
+  // Editing a text, effect or shader style (or a variable it uses) updates every layer linked to it.
+  const syncStyledNodesRef = useRef<() => void>(() => undefined)
+  syncStyledNodesRef.current = () => {
+    const next = syncStyledNodes(designRef.current, readFileStyles())
+    if (next) persistDesign(next, { historyLabel: 'Updated layers that use a style' })
+  }
+  useEffect(() => {
+    const sync = () => syncStyledNodesRef.current()
+    window.addEventListener(FILE_STYLES_EVENT, sync)
+    window.addEventListener('scobe:variables-updated', sync)
+    return () => {
+      window.removeEventListener(FILE_STYLES_EVENT, sync)
+      window.removeEventListener('scobe:variables-updated', sync)
+    }
+  }, [])
 
   const flashAlignGuides = (guides: AlignGuide[], hold = 0) => {
     if (alignGuideTimer.current) {
@@ -3067,6 +3671,114 @@ export function App() {
     if (!node) return
     const lock = !node.locked
     persistDesign(designRef.current.map((item) => (item.id === id ? { ...item, locked: lock } : item)))
+  }
+
+  /** Figma's Group selection (Ctrl+G): a fill-less, non-clipping frame around the selection. */
+  const groupSelected = () => {
+    if (!designSelectedRef.current.length) return
+    const groups = designRef.current.filter((node) => /^Group \d+$/.test(node.name || '')).length
+    const grouped = groupNodes(designRef.current, designSelectedRef.current, { id: crypto.randomUUID(), name: `Group ${groups + 1}` })
+    if (!grouped) return
+    persistDesign(grouped.nodes, { historyLabel: 'Group selection' })
+    setDesignSelectedIds([grouped.groupId])
+    setSelectedId(null)
+  }
+
+  const flipSelection = (axis: 'x' | 'y') => {
+    const ids = new Set(designSelectedRef.current)
+    if (!ids.size) return
+    persistDesign(
+      designRef.current.map((node) =>
+        ids.has(node.id) ? (axis === 'x' ? { ...node, flipX: !node.flipX } : { ...node, flipY: !node.flipY }) : node
+      )
+    )
+  }
+
+  /** Use as mask (Ctrl+Alt+M): one layer toggles; several get wrapped in a "Mask group" masked by the bottom one. */
+  const maskSelection = (): string[] => {
+    const ids = designSelectedRef.current
+    if (!ids.length) return []
+    const all = designRef.current
+    const picked = all.filter((node) => ids.includes(node.id))
+    if (!picked.length) return []
+    if (picked.length === 1 || picked.every((node) => node.isMask)) {
+      const unmask = picked.every((node) => node.isMask)
+      persistDesign(all.map((node) => (ids.includes(node.id) ? { ...node, isMask: unmask ? undefined : true } : node)), {
+        historyLabel: unmask ? 'Remove mask' : 'Use as mask'
+      })
+      return picked.map((node) => node.id)
+    }
+    const grouped = groupNodes(all, ids, { id: crypto.randomUUID(), name: 'Mask group' })
+    if (!grouped) return []
+    // The bottom-most selected layer (paint order) is the mask; groupNodes keeps that order.
+    const maskId = picked[0].id
+    persistDesign(
+      grouped.nodes.map((node) => (node.id === maskId ? { ...node, isMask: true } : node)),
+      { historyLabel: 'Use as mask' }
+    )
+    setDesignSelectedIds([grouped.groupId])
+    setSelectedId(null)
+    return [grouped.groupId]
+  }
+
+  const flattenSelected = (): string[] => {
+    const result = flattenSelection(designRef.current, designSelectedRef.current, crypto.randomUUID())
+    if (!result) return []
+    persistDesign(result.nodes, { historyLabel: 'Flatten' })
+    setDesignSelectedIds([result.id])
+    return [result.id]
+  }
+
+  const outlineStrokeSelected = (): string[] => {
+    const result = outlineSelectionStrokes(designRef.current, designSelectedRef.current)
+    if (!result) return []
+    persistDesign(result.nodes, { historyLabel: 'Outline stroke' })
+    setDesignSelectedIds(result.ids)
+    return result.ids
+  }
+
+  const selectedInstanceRoots = () =>
+    designSelectedRef.current
+      .map((id) => designRef.current.find((node) => node.id === id))
+      .filter((node): node is DesignNode => Boolean(node?.componentInstance))
+
+  /** Detach instance (Ctrl+Alt+B): the layers stay, the link to the main component goes. */
+  const detachInstancesInSelection = () => {
+    const roots = new Set(selectedInstanceRoots().map((node) => node.componentInstance!.rootId))
+    if (!roots.size) return
+    persistDesign(
+      designRef.current.map((node) => {
+        if (!node.componentInstance || !roots.has(node.componentInstance.rootId)) return node
+        const { componentInstance: _instance, ...rest } = node
+        return rest
+      })
+    )
+  }
+
+  const goToMainComponentOfSelection = () => {
+    const instance = selectedInstanceRoots()[0]
+    if (!instance?.componentInstance) return
+    const main = designRef.current.find((node) => node.componentDefinition?.id === instance.componentInstance!.componentId)
+    if (main) window.dispatchEvent(new CustomEvent('scobe:go-to-main-component', { detail: main.id }))
+  }
+
+  /** Move to page: the selection (with its children) leaves its frame and lands on another page in the same spot. */
+  const moveSelectionToPage = (pageId: string) => {
+    const roots = selectedCopyRoots()
+    if (!roots.length) return
+    const all = designRef.current
+    const rootIds = new Set(roots.map((node) => node.id))
+    const moving = expandWithDescendants(all, rootIds)
+    const worlds = new Map(roots.map((node) => [node.id, resolveWorldRect(node, all)]))
+    persistDesign(
+      all.map((node) => {
+        if (!moving.has(node.id)) return node
+        if (!rootIds.has(node.id)) return { ...node, pageId }
+        const world = worlds.get(node.id)!
+        return { ...node, pageId, parentId: undefined, x: world.x, y: world.y }
+      })
+    )
+    setDesignSelectedIds([])
   }
 
   const pasteClipboard = (mode: 'default' | 'on-top' | 'replace' = 'default') => {
@@ -3238,6 +3950,7 @@ export function App() {
         if (dockedTabRef.current?.windowId === id) undockBrowserTab()
         void window.vanta.closeBrowser(id)
       }
+      discardRepositoryFrameState(browserIds)
       const next = browsersRef.current.filter((item) => !browserIds.includes(item.id))
       setBrowsers(next)
       browsersRef.current = next
@@ -3260,8 +3973,14 @@ export function App() {
         }
       }
     }
+    const designId = repositoryDesignRef.current
     persistDesign(designRef.current.filter((node) => !ids.has(node.id)))
     setDesignSelectedIds([])
+    // Deleting the Design capture while Live is unmounted left a permanent blank hole.
+    if (designId && !repositoryCaptureHasContent(designRef.current, designId)) {
+      const frame = browsersRef.current.find((item) => item.id === designId)
+      remountRepositoryLive(designId, frame)
+    }
   }
 
   const selectParentOfSelection = () => {
@@ -3279,11 +3998,7 @@ export function App() {
     setDesignSelectedIds(kids.map((node) => node.id))
   }
 
-  const flashCopyToast = (text: string) => {
-    if (copyToastTimerRef.current) window.clearTimeout(copyToastTimerRef.current)
-    setCopyToast(text)
-    copyToastTimerRef.current = window.setTimeout(() => setCopyToast(null), 1800)
-  }
+  const flashCopyToast = (_text?: string) => {}
 
   /** Selected layers minus any whose ancestor is also selected (the ancestor already includes them). */
   const selectedCopyRoots = () => {
@@ -3305,11 +4020,141 @@ export function App() {
       })
   }
 
+  useEffect(() => {
+    const selectMain = (event:Event) => {
+      const id=(event as CustomEvent<string>).detail
+      const main=designRef.current.find(node=>node.id===id&&node.componentDefinition)
+      if(!main)return
+      if(main.pageId===LIBRARY_PAGE_ID){setCopyToast('This component lives in the Design system panel');return}
+      setActivePageId(main.pageId||DEFAULT_PAGE.id)
+      designSelectedRef.current=[id];setDesignSelectedIds([id]);setRightOpen(true)
+    }
+    window.addEventListener('scobe:go-to-main-component',selectMain)
+    return()=>window.removeEventListener('scobe:go-to-main-component',selectMain)
+  }, [])
+
+  const combineSelectionAsVariants = (): string[] => {
+    const setId = crypto.randomUUID()
+    const next = combineAsVariants(designRef.current, designSelectedRef.current, setId)
+    if (!next) return []
+    persistDesign(next, { historyLabel: 'Combine as variants' })
+    designSelectedRef.current = [setId]
+    setDesignSelectedIds([setId])
+    setRightOpen(true)
+    return [setId]
+  }
+
+  const addVariantToSet = (setId: string): string[] => {
+    const result = addVariant(designRef.current, setId)
+    if (!result) return []
+    persistDesign(result.nodes, { historyLabel: 'Add variant' })
+    designSelectedRef.current = [result.id]
+    setDesignSelectedIds([result.id])
+    return [result.id]
+  }
+
+  const swapInstanceTo = (rootId: string, componentId: string): string[] => {
+    const next = swapInstance(designRef.current, rootId, componentId)
+    if (!next) return []
+    persistDesign(next, { historyLabel: 'Swap instance' })
+    return [rootId]
+  }
+
+  const variantActionsRef = useRef({ addVariantToSet, swapInstanceTo })
+  variantActionsRef.current = { addVariantToSet, swapInstanceTo }
+
+  /** Agent tools: Figma layer actions on explicit ids (mask, flatten, outline stroke, variants, swap). */
+  const layerActionRef = useRef<(action: string, args: Record<string, unknown>) => Promise<{ ids: string[]; nodes: DesignNode[] }>>(async () => ({ ids: [], nodes: [] }))
+  layerActionRef.current = async (action, args) => {
+    const ids = Array.isArray(args.ids) ? args.ids.map(String) : args.id ? [String(args.id)] : []
+    // Main sends its design: layers an agent just created or edited may not have reached the canvas yet.
+    const incoming = Array.isArray(args.design) ? (args.design as DesignNode[]) : null
+    if (incoming) {
+      const fromMain = new Map(incoming.map((node) => [node.id, node]))
+      const involved = new Set(ids)
+      for (let grew = true; grew; ) {
+        grew = false
+        for (const node of incoming) if (node.parentId && involved.has(node.parentId) && !involved.has(node.id)) { involved.add(node.id); grew = true }
+      }
+      const have = new Set(designRef.current.map((node) => node.id))
+      const cutoff = Date.now() - 10000
+      const added = incoming.filter((node) => !have.has(node.id) && !((locallyDeleted.get(node.id) ?? 0) > cutoff))
+      if (added.length || ids.length) {
+        const merged = [...designRef.current.map((node) => (involved.has(node.id) ? fromMain.get(node.id) || node : node)), ...added]
+        designRef.current = merged
+        setDesign(merged)
+      }
+    }
+    const known = ids.filter((id) => designRef.current.some((node) => node.id === id))
+    if (ids.length && known.length !== ids.length) throw new Error(`Unknown layer id: ${ids.filter((id) => !known.includes(id)).join(', ')}`)
+    designSelectedRef.current = known
+    let changed: string[] = []
+    if (action === 'mask') changed = maskSelection()
+    else if (action === 'flatten') changed = flattenSelected()
+    else if (action === 'outlineStroke') changed = outlineStrokeSelected()
+    else if (action === 'combineVariants') changed = combineSelectionAsVariants()
+    else if (action === 'addVariant') changed = addVariantToSet(known[0] || '')
+    else if (action === 'swapInstance') {
+      const root = designRef.current.find((node) => node.id === known[0])
+      const meta = root?.componentInstance
+      if (!root || !meta) throw new Error('Pass the id of a component instance')
+      let componentId = args.componentId ? String(args.componentId) : ''
+      if (!componentId && args.property) {
+        const main = designRef.current.find((node) => node.componentDefinition?.id === meta.componentId)
+        const target = main ? variantTarget(designRef.current, main, String(args.property), String(args.value ?? '')) : undefined
+        if (!target?.componentDefinition) throw new Error(`No variant with ${String(args.property)}=${String(args.value ?? '')}`)
+        componentId = target.componentDefinition.id
+      }
+      if (!componentId) throw new Error('Pass componentId, or property and value')
+      changed = swapInstanceTo(root.id, componentId)
+    } else throw new Error(`Unknown layer action: ${action}`)
+    if (!changed.length) throw new Error('Nothing to do for that selection')
+    // Hand main the result before the tool returns, so the agent's next call can't race the debounced save.
+    if (persistTimer.current) {
+      window.clearTimeout(persistTimer.current)
+      persistTimer.current = null
+    }
+    designSavesInFlight += 1
+    try {
+      await window.vanta.setDesign(designRef.current)
+    } finally {
+      designSavesInFlight -= 1
+    }
+    return { ids: changed, nodes: changed.map((id) => designRef.current.find((node) => node.id === id)).filter(Boolean) as DesignNode[] }
+  }
+  useEffect(() => {
+    const onSwap = (event: Event) => {
+      const detail = (event as CustomEvent<{ rootId: string; componentId: string }>).detail
+      if (detail?.rootId && detail.componentId) variantActionsRef.current.swapInstanceTo(detail.rootId, detail.componentId)
+    }
+    const onAdd = (event: Event) => {
+      const setId = (event as CustomEvent<string>).detail
+      if (setId) variantActionsRef.current.addVariantToSet(setId)
+    }
+    window.addEventListener(SWAP_INSTANCE_EVENT, onSwap)
+    window.addEventListener(ADD_VARIANT_EVENT, onAdd)
+    return () => {
+      window.removeEventListener(SWAP_INSTANCE_EVENT, onSwap)
+      window.removeEventListener(ADD_VARIANT_EVENT, onAdd)
+    }
+  }, [])
+
+  const createComponentFromSelection = () => {
+    const ids = new Set(designSelectedRef.current)
+    if (!ids.size) return
+    const selectedSystem = readSelectedSystem(activeFileIdRef.current || 'default')
+    const systemId = selectedSystem && selectedSystem !== 'local' ? selectedSystem : undefined
+    persistDesign(defineComponents(designRef.current, [...ids], systemId))
+    setRightOpen(true)
+  }
+
   const copySelectionAsCode = (tailwind: boolean) => {
     const roots = selectedCopyRoots()
     if (!roots.length) return
     const text = nodesToReact(roots, designRef.current, { tailwind })
     if (!text) return
+    const codeNode = remeasureText(codeLayerBesideSelection(text,roots,designRef.current,activePageRef.current,tailwind))
+    persistDesign([...designRef.current,codeNode])
     void navigator.clipboard.writeText(text).then(
       () => flashCopyToast(tailwind ? 'Copied as React with Tailwind' : 'Copied as React'),
       () => flashCopyToast('Couldn’t copy to clipboard')
@@ -3328,7 +4173,7 @@ export function App() {
   const openContextMenu = (event: { preventDefault: () => void; stopPropagation: () => void; clientX: number; clientY: number; shiftKey: boolean }, world: { x: number; y: number }) => {
     event.preventDefault()
     event.stopPropagation()
-    const page = designRef.current.filter((node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current)
+    const page = designRef.current.filter((node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null))
     const layers = layersAtPoint(world, page)
     const top = layers[layers.length - 1]
     if (top) {
@@ -3426,6 +4271,45 @@ export function App() {
     }
   }
 
+  // Eased camera moves for the live design system build, so following it never jumps.
+  const glideFrameRef = useRef<number | null>(null)
+  const glideCamera = (to: Camera, ms = 560) => {
+    if (glideFrameRef.current != null) cancelAnimationFrame(glideFrameRef.current)
+    const from = { ...cameraRef.current }
+    const start = performance.now()
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / ms)
+      const e = 1 - Math.pow(1 - t, 3)
+      applyCamera({ x: from.x + (to.x - from.x) * e, y: from.y + (to.y - from.y) * e, zoom: from.zoom + (to.zoom - from.zoom) * e })
+      glideFrameRef.current = t < 1 ? requestAnimationFrame(step) : null
+    }
+    glideFrameRef.current = requestAnimationFrame(step)
+  }
+  /** Fit a whole board in view (never zooming past 100%), with room around it. */
+  const frameWorldRect = (x: number, y: number, width: number, height: number) => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const zoom = Math.max(0.12, Math.min(1, (canvas.clientWidth - 160) / Math.max(1, width), (canvas.clientHeight - 160) / Math.max(1, height)))
+    glideCamera({ zoom, x: 80 - x * zoom, y: 80 - y * zoom }, 700)
+  }
+  /**
+   * Where an import keeps its component mains: a page that is never listed or drawn, so the
+   * components live only in the Design system sidebar (insert them from there as instances).
+   */
+  const ensureLibraryPage = (_name: string): string => LIBRARY_PAGE_ID
+  /** Keep the component being built on screen; only moves when it would be cut off. */
+  const followWorldRect = (x: number, y: number, width: number, height: number) => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const cam = cameraRef.current
+    const a = worldToScreen(cam, x, y)
+    const b = worldToScreen(cam, x + width, y + height)
+    const pad = 72
+    if (a.x >= pad && a.y >= pad && b.x <= canvas.clientWidth - pad && b.y <= canvas.clientHeight - pad) return
+    const nextX = b.x > canvas.clientWidth - pad || a.x < pad ? canvas.clientWidth * 0.4 - (x + width / 2) * cam.zoom : cam.x
+    const nextY = b.y > canvas.clientHeight - pad || a.y < pad ? canvas.clientHeight * 0.45 - (y + height / 2) * cam.zoom : cam.y
+    glideCamera({ zoom: cam.zoom, x: nextX, y: nextY })
+  }
   const nudgeIntoView = (x: number, y: number, width: number, height: number) => {
     const canvas = canvasRef.current
     if (!canvas) return
@@ -3463,24 +4347,93 @@ export function App() {
     return () => { window.removeEventListener('scobe:docked-browser-tool', handle); void window.vanta.setSnapshot(null); void window.vanta.setMesurer(null, null) }
   }, [dockedTab, codingActive])
 
+  scrollRepositoryViewportRef.current = (sx, sy, dx, dy) => {
+    const camera = cameraRef.current
+    const point = screenToWorld(camera, sx, sy)
+    const viewport = designRef.current.find(node => node.repositoryViewport && !node.parentId && node.visible !== false &&
+      (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && node.liveSourceFrame === repositoryDesignRef.current &&
+      point.x >= node.x && point.x <= node.x + (node.width || 0) && point.y >= node.y && point.y <= node.y + (node.height || 0))
+    const content = viewport && designRef.current.find(node => node.parentId === viewport.id)
+    if (!viewport || !content) return false
+    const minX = Math.min(0, (viewport.width || 0) - (content.width || 0))
+    const minY = Math.min(0, (viewport.height || 0) - (content.height || 0))
+    const x = Math.max(minX, Math.min(0, content.x + dx / camera.zoom))
+    const y = Math.max(minY, Math.min(0, content.y + dy / camera.zoom))
+    if (x === content.x && y === content.y) return true
+    persistDesign(designRef.current.map(node => node.id === content.id ? { ...node, x, y } : node), { skipHistory: true, preserveLayout: true, skipComponentSync: true })
+    return true
+  }
   const pasteSnapshot = (tabId: string, tree: SnapshotNode) => {
     const frame = browsersRef.current.find(
       (item) => item.id === tabId || item.activeTabId === tabId || item.tabs.some((tab) => tab.id === tabId)
     )
-    const x = frame ? frame.x + frame.width + 48 : 80
+    const extracting = Boolean(frame?.liveRepository && repositoryExtract.current)
+    // A snapshot of an element (from a repository page or a browser tab) lands to the right of the frame,
+    // after any snapshots already there, so they line up instead of stacking on one spot.
+    const besideX = frame ? Math.max(frame.x + frame.width, ...designRef.current
+      .filter(node => !node.parentId && (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && !node.liveSourceFrame
+        && node.x >= frame.x + frame.width && node.y < frame.y + frame.height && node.y + (node.height || 0) > frame.y)
+      .map(node => node.x + (node.width || 0))) + 48 : 80
+    const x = frame ? (frame.liveRepository && !extracting ? frame.x : besideX) : 80
     const y = frame ? frame.y : 80
     const imported = importSnapshot(tree, { x, y, pageId: activePageRef.current }, () => crypto.randomUUID())
     if (!imported.nodes.length) {
       window.alert('That element had nothing to paste.')
       return
     }
-    persistDesign([...designRef.current, ...imported.nodes])
+    // Design mode keeps Live's pixels (Dessn-style): wrap the capture in a frame-sized clip that
+    // scrolls. Do not uniformly scale — that made pages look tiny when the snapshot root was wider
+    // than the live frame. Element extracts keep their full size beside the page.
+    if (frame?.liveRepository && !repositoryExtract.current) {
+      const pageRoot = imported.nodes.find(node => node.id === imported.rootId)
+      if (pageRoot) {
+        for (const node of imported.nodes) {
+          if (!node.liveSourceFrame) node.liveSourceFrame = frame.id
+        }
+        const viewportId = crypto.randomUUID()
+        imported.nodes = wrapRepositoryViewport(imported.nodes, frame, viewportId)
+        imported.rootId = imported.nodes.find(node => node.repositoryViewport && !node.parentId)?.id || viewportId
+      }
+    }
+    if (extracting && frame) {
+      // An element snapshot is its own design, like one from a browser tab: it isn't tied to the page,
+      // so it stays on the canvas in Live and Design. Return to the mode you snapshotted from.
+      for (const node of imported.nodes) { node.layout = undefined; node.sourceLayoutReady = true }
+      repositoryExtract.current = false
+      setRepositoryBusy('')
+      setRepositoryDesign(repositoryExtractReturn.current ? frame.id : null)
+      repositoryExtractReturn.current = false
+      setInspectOn(false)
+    } else if (frame?.liveRepository) {
+      for (const node of imported.nodes) {
+        // Browser geometry is authoritative; inferred auto layout / Fill sizing must not
+        // inflate the capture past the live frame (that produced "Fill 3465 × Fill 2321").
+        node.layout = undefined
+        node.layoutSizingH = undefined
+        node.layoutSizingV = undefined
+        node.sourceLayoutReady = true
+        node.liveSourceFrame = frame.id
+        const sourceTab = frame.tabs.find(tab => tab.id === frame.activeTabId)
+        try { node.sourcePathname = new URL(sourceTab?.url || '').pathname } catch {}
+      }
+      repositoryBaselines.current[frame.id] = [...(repositoryExtract.current ? repositoryBaselines.current[frame.id] || [] : []), ...structuredClone(imported.nodes)]
+      try { localStorage.setItem('scobe:repository-baselines', JSON.stringify(repositoryBaselines.current)) } catch {}
+      repositoryExtract.current = false
+      setRepositoryBusy('')
+      setRepositoryDesign(frame.id)
+      setInspectOn(false)
+    }
+    const replaced = frame?.liveRepository && x === frame.x
+      ? designRef.current.filter(node => node.liveSourceFrame !== frame.id)
+      : designRef.current
+    persistDesign([...replaced, ...imported.nodes], frame?.liveRepository ? {preserveLayout: true, skipComponentSync: true} : undefined)
     setSelectedId(null)
     setDesignSelectedIds([imported.rootId])
     setSnapshotRevealId(imported.rootId)
     window.setTimeout(() => setSnapshotRevealId((current) => (current === imported.rootId ? null : current)), 700)
     const root = imported.nodes.find((node) => node.id === imported.rootId)
-    nudgeIntoView(x, y, root?.width || tree.width, root?.height || tree.height)
+    if (!frame?.liveRepository) nudgeIntoView(x, y, root?.width || tree.width, root?.height || tree.height)
+    else setTool('pointer')
   }
   pasteSnapshotRef.current = pasteSnapshot
 
@@ -3509,7 +4462,7 @@ export function App() {
       height: screenBox.height / cam.zoom
     }
     const nodes = designRef.current.filter(
-      (node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current
+      (node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null)
     )
     const nodeIds = marqueeSelectIds(nodes, world, { dragLeft, deep })
     const browserIds = browsersRef.current
@@ -3529,7 +4482,7 @@ export function App() {
   const syncLayout = useCallback(() => {
     if (layoutQueued.current) return
     layoutQueued.current = true
-    queueMicrotask(() => {
+    requestAnimationFrame(() => {
       layoutQueued.current = false
       const canvas = canvasRef.current?.getBoundingClientRect()
       const canvasClip = canvas
@@ -3574,6 +4527,10 @@ export function App() {
       const dockedId = dockedVisibleRef.current && docked ? docked.tabId : null
       const items = browsersRef.current.flatMap((frame, index) => {
         const hole = holes.current.get(frame.id)
+        const inDesign = repositoryDesignRef.current === frame.id || !!frame.liveRepository?.flowDesign
+        // Hole remount race (Design→Live under lag): missing hole must not detach the BrowserView.
+        // Skip the update so main keeps the last good attachment until onHole registers.
+        if (!hole && !inDesign) return []
         const box = hole?.getBoundingClientRect()
         const holeRect = box
           ? { x: box.left, y: box.top, width: box.width, height: box.height }
@@ -3611,7 +4568,7 @@ export function App() {
             hole: holeRect,
             clip: active && clip ? clip : { x: 0, y: 0, width: 0, height: 0 },
             viewport: { width: frame.width, height: frame.height },
-            visible: active && visibleHole && !omniboxBlocks,
+            visible: active && visibleHole && !omniboxBlocks && !inDesign,
             z
           }
         })
@@ -3627,7 +4584,7 @@ export function App() {
         // Sidebar BrowserViews paint above HTML — only carve out the floating toolbar
         // (and similar overlays). Do not clip against the right sidebar / agent rail or
         // the view shrinks into a small inset inside the pane.
-        const agentObstacles = readSidebarBrowserObstacles()
+        const agentObstacles = readSidebarBrowserObstacles(agentRect)
         if (agentObstacles.length) agentClip = clipAgainstObstacles(agentRect, agentObstacles)
       }
       const agentClipOn = agentOn && agentClip.width > 2 && agentClip.height > 2
@@ -3646,7 +4603,8 @@ export function App() {
       })
       if (dockedId) {
         const dockIdx = items.findIndex((item) => item.id === dockedId)
-        const dockFrame = browserPaneFrame(agentRect)
+        // The docked tab fills its panel edge to edge (no 1280px cap, which left bands on wide screens in full screen).
+        const dockFrame = { hole: agentRect, viewport: { width: Math.max(1, Math.round(agentRect.width)), height: Math.max(1, Math.round(agentRect.height)) } }
         const dockClip = dockedClipOn
           ? intersectRects(agentClip, dockFrame.hole) || { x: 0, y: 0, width: 0, height: 0 }
           : { x: 0, y: 0, width: 0, height: 0 }
@@ -3710,9 +4668,113 @@ export function App() {
         visible: chatClipOn,
         z: 50_100
       })
+      const research = chatBrowserLayoutRef.current
+      const box = researchHoleRef.current?.getBoundingClientRect()
+      const rect = box ? { x: box.left, y: box.top, width: box.width, height: box.height } : { x: 0, y: 0, width: 0, height: 0 }
+      let researchClip = rect
+      if (research.visible) {
+        const obstacles = readSidebarBrowserObstacles()
+        if (obstacles.length) researchClip = clipAgainstObstacles(rect, obstacles)
+      }
+      for (const tab of research.tabs) {
+        const visible = research.visible && research.activeId === tab.id && tab.url !== 'about:blank' && !omniboxRect && researchClip.width > 2 && researchClip.height > 2
+        items.push({ id: tab.id, hole: rect, clip: visible ? researchClip : { x: 0, y: 0, width: 0, height: 0 }, viewport: { width: Math.max(1, Math.round(rect.width)), height: Math.max(1, Math.round(rect.height)) }, visible, z: 50150 })
+      }
       void window.vanta.syncLayout(items)
     })
   }, [])
+
+  function openChatBrowser(url: string) {
+    const existing = chatBrowserTabs.find(tab => tab.url === url)
+    setChatSidebarOpen(true)
+    if (existing) { setChatBrowserActiveId(existing.id); return }
+    if (chatBrowserTabs.length >= 12) {
+      setChatBrowserTabs(current => current.map(tab => tab.id === activeChatBrowserId ? { ...tab, url, error: undefined } : tab))
+      return
+    }
+    const tab = newChatBrowserTab(url)
+    setChatBrowserTabs(current => [...current, tab])
+    setChatBrowserActiveId(tab.id)
+  }
+  function addChatBrowserTab() {
+    if (chatBrowserTabs.length >= 12) return
+    const tab = newChatBrowserTab()
+    setChatBrowserTabs(current => [...current, tab])
+    setChatBrowserActiveId(tab.id)
+  }
+  function closeChatBrowserTab(id: string) {
+    const index = chatBrowserTabs.findIndex(tab => tab.id === id)
+    const next = chatBrowserTabs.filter(tab => tab.id !== id)
+    if (!next.length) next.push(newChatBrowserTab())
+    setChatBrowserTabs(next)
+    if (activeChatBrowserId === id) setChatBrowserActiveId(next[Math.min(Math.max(0, index), next.length - 1)].id)
+    void window.vanta.closeBrowser(id).catch(() => undefined)
+  }
+  useEffect(() => {
+    try { localStorage.setItem(CHAT_BROWSER_TABS_KEY, JSON.stringify(chatBrowserTabs)); localStorage.setItem('scobe:chat-browser-open', String(chatSidebarOpen)); localStorage.setItem('scobe:chat-browser-active', activeChatBrowserId); localStorage.setItem('scobe:chat-browser-width', String(chatSidebarWidth)) } catch { /* Browser session stays usable if local storage is full. */ }
+  }, [chatBrowserTabs, chatSidebarOpen, activeChatBrowserId, chatSidebarWidth])
+  const currentResearchTab = chatBrowserTabs.find(tab => tab.id === activeChatBrowserId)
+  useEffect(() => {
+    if (view !== 'canvas' || rail !== 'chat' || !chatSidebarOpen || !currentResearchTab || currentResearchTab.url === 'about:blank') return
+    const { id, url } = currentResearchTab
+    chatNavigationsRef.current.set(id, url)
+    void window.vanta.openSidebarBrowser(id, url).then(() => {
+      if (chatNavigationsRef.current.get(id) === url) chatNavigationsRef.current.delete(id)
+      if (!chatBrowserLayoutRef.current.tabs.some(tab => tab.id === id)) void window.vanta.closeBrowser(id).catch(() => undefined)
+      else syncLayout()
+    }).catch(error => {
+      if (chatNavigationsRef.current.get(id) === url) chatNavigationsRef.current.delete(id)
+      if (/ERR_ABORTED/.test(String(error))) return
+      setChatBrowserTabs(current => current.map(tab => tab.id === id && tab.url === url ? { ...tab, error: 'Could not load this page. Try another address or reload.' } : tab))
+    })
+  }, [currentResearchTab?.id, currentResearchTab?.url, chatSidebarOpen, rail, view, syncLayout])
+  useEffect(() => {
+    if (rail !== 'chat' || !chatSidebarOpen || typeof window.vanta.getChatBrowserStates !== 'function') return
+    let cancelled = false, pending = false
+    const update = async () => {
+      if (pending) return
+      pending = true
+      try {
+        const pages = await window.vanta.getChatBrowserStates()
+        if (cancelled) return
+        setChatBrowserTabs(current => {
+          let changed = false
+          const next = current.map(tab => {
+            const page = pages.find(item => item.id === tab.id)
+            if (chatNavigationsRef.current.has(tab.id)) return tab
+            if (!page || ['url', 'title', 'favicon', 'canGoBack', 'canGoForward', 'loading'].every(key => page[key as keyof typeof page] === tab[key as keyof typeof tab])) return tab
+            changed = true
+            return { ...tab, url: page.url, title: page.title, favicon: page.favicon, canGoBack: page.canGoBack, canGoForward: page.canGoForward, loading: page.loading, error: undefined }
+          })
+          return changed ? next : current
+        })
+      } catch { /* Reconnect on the next poll after a main-process restart. */ }
+      finally { pending = false }
+    }
+    void update()
+    const timer = window.setInterval(() => void update(), 800)
+    return () => { cancelled = true; window.clearInterval(timer) }
+  }, [rail, chatSidebarOpen])
+  useLayoutEffect(() => {
+    syncLayout()
+    const page = chatContentRef.current
+    if (rail !== 'chat' || view !== 'canvas' || !page) return
+    const align = () => {
+      const box = page.getBoundingClientRect()
+      const toolbar = document.querySelector('.canvas-toolbar-stack')?.getBoundingClientRect()
+      const toolbarWidth = toolbar?.width || Math.min(640, window.innerWidth - 48)
+      setChatBrowserMaxWidth(Math.max(44, Math.floor((window.innerWidth - toolbarWidth) / 2 - 16)))
+      document.documentElement.style.setProperty('--chat-browser-full-left', (box.left - (page.parentElement?.getBoundingClientRect().left || 0)) + 'px')
+      syncLayout()
+    }
+    const observer = new ResizeObserver(align)
+    observer.observe(page)
+    window.addEventListener('resize', align)
+    align()
+    return () => { observer.disconnect(); window.removeEventListener('resize', align) }
+  }, [rail, view, chatSidebarOpen, chatSidebarWidth, leftOpen, leftWidth, activeChatBrowserId, syncLayout])
+
+  useEffect(() => { requestAnimationFrame(() => syncLayout()) }, [repositoryDesign, syncLayout])
 
   const measureActionAnchor = useCallback(() => {
     const publish = (box: DOMRect | null) => {
@@ -3797,6 +4859,43 @@ export function App() {
           }
         }
       }
+      const known = knownBrowserIdsRef.current
+      if (!known) {
+        knownBrowserIdsRef.current = new Set(next.map((frame) => frame.id))
+      } else {
+        const fresh = next.filter((frame) => !known.has(frame.id))
+        for (const id of next.map((frame) => frame.id)) known.add(id)
+        // Loading Insert/Generate frames keep the shimmer; arrive flash when they finish instead.
+        const readyFresh = fresh
+          .filter((frame) => {
+            if (placingLoadsRef.current.has(frame.id)) return false
+            const tab = frame.tabs.find((item) => item.id === frame.activeTabId)
+            return !tab?.loading
+          })
+          .map((frame) => frame.id)
+        if (readyFresh.length) markFramesArriving(readyFresh)
+      }
+      const finishedPlace: string[] = []
+      for (const frame of next) {
+        if (!placingLoadsRef.current.has(frame.id)) continue
+        const tab = frame.tabs.find((item) => item.id === frame.activeTabId)
+        if (tab && !tab.loading) finishedPlace.push(frame.id)
+      }
+      if (finishedPlace.length) {
+        for (const id of finishedPlace) placingLoadsRef.current.delete(id)
+        setGeneratingFrames((current) => {
+          let changed = false
+          const nextMap = { ...current }
+          for (const id of finishedPlace) {
+            if (id in nextMap) {
+              delete nextMap[id]
+              changed = true
+            }
+          }
+          return changed ? nextMap : current
+        })
+        markFramesArriving(finishedPlace, 1100)
+      }
       setBrowsers((current) => {
         const merged = next.map((frame) => {
           const local = current.find((item) => item.id === frame.id)
@@ -3808,13 +4907,18 @@ export function App() {
         return merged
       })
     })
-    void window.vanta.getBrowsers().then(setBrowsers)
+    void window.vanta.getBrowsers().then((frames) => {
+      knownBrowserIdsRef.current = new Set(frames.map((frame) => frame.id))
+      setBrowsers(frames)
+    })
     void window.vanta.getWorkspace().then((workspace) => {
       const nextDesign = workspace.design || []
+      if (nextDesign.length > 5000) setView('home')
       setCamera(workspace.camera)
       designRef.current = nextDesign
       setDesign(nextDesign)
       designsByFileRef.current[activeFileIdRef.current] = nextDesign
+      resetCanvasHistoryRef.current(nextDesign)
       if (workspace.pages?.length) {
         pagesRef.current = workspace.pages
         setPages(workspace.pages)
@@ -3822,7 +4926,7 @@ export function App() {
         setActivePageId(pageId)
         activePageRef.current = pageId
       }
-      void captureActiveFileThumbnail(activeFileIdRef.current)
+      scheduleThumbnailCapture(activeFileIdRef.current)
     })
     const offStatus = window.vanta.onStatus(setStatus)
     const offLayout = window.vanta.onNeedLayout(() => {
@@ -3834,6 +4938,7 @@ export function App() {
       designRef.current = nextDesign
       setDesign(nextDesign)
       designsByFileRef.current[activeFileIdRef.current] = nextDesign
+      resetCanvasHistoryRef.current(nextDesign)
       if (workspace.pages?.length) {
         setPages(workspace.pages)
         setActivePageId(workspace.activePageId || workspace.pages[0].id)
@@ -3841,19 +4946,34 @@ export function App() {
     })
     const offInspect = window.vanta.onInspect(setInspect)
     const offSnapshot = window.vanta.onSnapshot((event) => {
-      if ('tree' in event) { pasteSnapshotRef.current(event.tabId, event.tree); void window.vanta.setSnapshot(null) }
-      else if ('error' in event) window.alert(event.error)
+      if ('tree' in event) { pasteSnapshotRef.current(event.tabId, event.tree); void window.vanta.setSnapshot(null); setCopyToast(current => current === 'Snapshotting page…' ? 'Page snapshot added to the canvas' : current) }
+      else if ('error' in event) { setRepositoryBusy(''); setCopyToast(current => current === 'Snapshotting page…' ? '' : current); window.alert(event.error) }
       setSnapshotBrowserId(null)
     })
     const offDesign = window.vanta.onDesign((incoming) => {
-      if (designSavesInFlight > 0) return
-      const nodes = reuseUnchangedNodes(designRef.current, incoming)
+      if (designSavesInFlight > 0) {
+        // Our save will overwrite main, so keep layers an agent just added or they'd be lost.
+        const have = new Set(designRef.current.map((node) => node.id))
+        const cutoff = Date.now() - 10000
+        const added = incoming.filter((node) => !have.has(node.id) && !((locallyDeleted.get(node.id) ?? 0) > cutoff))
+        if (!added.length) return
+        const merged = [...designRef.current, ...added]
+        designRef.current = merged
+        setDesign(merged)
+        const fileId = activeFileIdRef.current
+        if (fileId) designsByFileRef.current[fileId] = merged
+        sendDesignToMain(merged)
+        noteDesignChangeRef.current(merged, 'agent')
+        return
+      }
+      const nodes = reuseUnchangedNodes(designRef.current, applyComponentProperties(applyVariableBindings(syncComponentInstances(designRef.current,incoming,componentSources()),readVariables(activeFileIdRef.current||'default'))))
       if (nodes === designRef.current) return
       pushDesignHistory(designRef.current)
       designRef.current = nodes
       setDesign(nodes)
       const fileId = activeFileIdRef.current
       if (fileId) designsByFileRef.current[fileId] = nodes
+      noteDesignChangeRef.current(nodes, 'agent')
     })
     const offBuild = window.vanta.onBuild((event: BuildUiEvent) => {
       if (event.type === 'mcp:status') {
@@ -3879,6 +4999,54 @@ export function App() {
         }
         return
       }
+      if (event.type === 'ui:reveal-rect') {
+        setView('canvas')
+        if (event.selectBrowserId) {
+          setDesignSelectedIds([])
+          selectBrowsers([event.selectBrowserId])
+        }
+        // The canvas may still be mounting (e.g. coming from Home), so try for a moment.
+        const reveal = (attempt: number) => {
+          const canvas = canvasRef.current
+          if (!canvas || !canvas.clientWidth) { if (attempt < 30) window.setTimeout(() => reveal(attempt + 1), 100); return }
+          const zoom = Math.max(0.1, Math.min(1, (canvas.clientWidth - 160) / Math.max(1, event.width), (canvas.clientHeight - 200) / Math.max(1, event.height + FRAME_CHROME_HEIGHT)))
+          applyCamera({ zoom, x: (canvas.clientWidth - event.width * zoom) / 2 - event.x * zoom, y: 80 - event.y * zoom })
+        }
+        requestAnimationFrame(() => reveal(0))
+        return
+      }
+      if (event.type === 'ui:browser-geometry') {
+        setBrowsers((current) => {
+          const next = current.map((frame) =>
+            frame.id === event.frameId
+              ? {
+                  ...frame,
+                  x: event.x,
+                  y: event.y,
+                  width: event.width ?? frame.width,
+                  height: event.height ?? frame.height
+                }
+              : frame
+          )
+          browsersRef.current = next
+          return next
+        })
+        return
+      }
+      if (event.type === 'ui:prototype-generating') {
+        setGeneratingFrames((current) => {
+          if (!event.active) {
+            if (!(event.frameId in current)) return current
+            const next = { ...current }
+            delete next[event.frameId]
+            return next
+          }
+          return { ...current, [event.frameId]: event.label || 'Generating page…' }
+        })
+        // Pulsing outer stroke while generating; one-shot arrive flash when it finishes.
+        if (!event.active) markFramesArriving([event.frameId], 1100)
+        return
+      }
       if (event.type === 'ui:open-coding-agent') {
         const agentId = (event.agentId || 'cursor') as CodingAgentId
         setCodingRecents((recents) => {
@@ -3901,53 +5069,66 @@ export function App() {
       }
     })
     const offAgent = window.vanta.onAgent((event: AgentEvent) => {
+      const targetChatId = agentChatRef.current
       if (event.type === 'text') {
+        agentTextRef.current += event.text
         setChats((current) =>
           current.map((chat) => {
-            if (chat.id !== activeChatIdRef.current) return chat
+            if (chat.id !== targetChatId) return chat
             const last = chat.messages[chat.messages.length - 1]
             if (last?.role === 'assistant' && !last.jevId) {
               return {
                 ...chat,
-                messages: [...chat.messages.slice(0, -1), { role: 'assistant', text: last.text + event.text }]
+                messages: [...chat.messages.slice(0, -1), { ...last, text: last.text + event.text }]
               }
             }
-            return { ...chat, messages: [...chat.messages, { role: 'assistant', text: event.text }] }
+            return { ...chat, messages: [...chat.messages, { role: 'assistant', text: event.text, startedAt: Date.now() }] }
           })
         )
       }
+      if (event.type === 'sources') {
+        setChats(current => current.map(chat => {
+          if (chat.id !== targetChatId) return chat
+          const messages = [...chat.messages]
+          let index = messages.length - 1
+          while (index >= 0 && (messages[index].role !== 'assistant' || messages[index].jevId)) index--
+          if (index < 0) return chat
+          const sources = new Map([...(messages[index].sources || []), ...event.sources].map(source => [source.url, source]))
+          messages[index] = { ...messages[index], sources: [...sources.values()].slice(0, 12) }
+          return { ...chat, messages }
+        }))
+      }
       if (event.type === 'tool') {
-        setChats((current) =>
-          current.map((chat) =>
-            chat.id === activeChatIdRef.current
-              ? { ...chat, messages: [...chat.messages, { role: 'system', text: `${event.name}: ${event.summary}` }] }
-              : chat
-          )
-        )
+        if (event.name === 'connect_canvas_agent') { setCanvasBuildNotice(true) }
+        // Internal tool progress is not a chat message. Keep the working banner instead.
+        return
       }
       if (event.type === 'error') {
+        const finishedAt = Date.now()
+        setChats(current => current.map(chat => chat.id !== targetChatId ? chat : { ...chat, messages: chat.messages.map(message => message.startedAt && !message.finishedAt ? { ...message, finishedAt } : message) }))
+
         setChats((current) =>
           current.map((chat) =>
-            chat.id === activeChatIdRef.current
+            chat.id === targetChatId
               ? { ...chat, messages: [...chat.messages, { role: 'system', text: event.message }] }
               : chat
           )
         )
+        agentChatRef.current = null
         setAgentBusy(false)
       }
       if (event.type === 'done') {
+        const finishedAt = Date.now()
+        setChats(current => current.map(chat => chat.id !== targetChatId ? chat : { ...chat, messages: chat.messages.map(message => message.role === 'assistant' && message.startedAt && !message.finishedAt ? { ...message, finishedAt, createdAt: finishedAt } : message) }))
+        const chatId = agentChatRef.current
+        if (chatId && agentTextRef.current) {
+          const next = [...(chatHistories.current.get(chatId) || []), { role: 'assistant' as const, text: agentTextRef.current }]
+          chatHistories.current.set(chatId, next)
+          if (activeChatIdRef.current === chatId) historyRef.current = next
+        }
+        agentChatRef.current = null
+        agentTextRef.current = ''
         setAgentBusy(false)
-        const last = historyRef.current
-        setChats((current) => {
-          const chat = current.find((item) => item.id === activeChatIdRef.current)
-          const assistant = chat ? [...chat.messages].reverse().find((item) => item.role === 'assistant') : null
-          if (assistant) {
-            const next = [...last, { role: 'assistant' as const, text: assistant.text }]
-            historyRef.current = next
-            if (activeChatIdRef.current) chatHistories.current.set(activeChatIdRef.current, next)
-          }
-          return current
-        })
       }
     })
     void window.vanta.getMcpStatus?.().then(setMcpStatus).catch(() => undefined)
@@ -3962,7 +5143,7 @@ export function App() {
       offDesign()
       offBuild()
     }
-  }, [syncLayout, applyCamera])
+  }, [syncLayout, applyCamera, markFramesArriving])
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -4038,7 +5219,7 @@ export function App() {
       const sx = event.clientX - rect.left
       const sy = event.clientY - rect.top
       // Ctrl/Cmd+scroll or trackpad pinch (Chromium reports pinch as ctrl+wheel)
-      if (event.ctrlKey || event.metaKey) {
+      if (event.ctrlKey || event.metaKey || localStorage.getItem('scobe:canvas-scroll')==='zoom') {
         applyCamera(zoomAt(current, sx, sy, current.zoom * wheelZoomFactor(event.deltaY)))
         return
       }
@@ -4049,6 +5230,8 @@ export function App() {
         return
       }
       const delta = wheelPan(event.deltaX, event.deltaY, event.deltaMode)
+      // Over a live page in design mode, the wheel scrolls the page inside its frame.
+      if (scrollRepositoryViewportRef.current(sx, sy, delta.x, delta.y)) return
       applyCamera({ ...current, x: current.x + delta.x, y: current.y + delta.y })
     }
     const onWheel = (event: WheelEvent) => applyWheel(event)
@@ -4085,6 +5268,7 @@ export function App() {
       document.querySelector('.leftbar-panel'),
       document.querySelector('.rightbar'),
       document.querySelector('.canvas-toolbar-shell'),
+      document.querySelector('.file-tabs'),
       document.querySelector('.frame-action-wrap'),
       document.querySelector('.file-tabs')
     ].filter((el): el is Element => Boolean(el))
@@ -4145,9 +5329,464 @@ export function App() {
   const fitView = useCallback(() => {
     const canvas = canvasRef.current
     if (!canvas) return
-    const next = fitFrames(browsersRef.current, canvas.clientWidth, canvas.clientHeight)
+    const frames=[...browsersRef.current,...designRef.current.filter(n=>(!n.pageId||n.pageId===activePageRef.current)&&n.visible!==false).map(n=>({...nodeBounds(n),id:n.id}))]
+    const next = fitFrames(frames as Parameters<typeof fitFrames>[0], canvas.clientWidth, canvas.clientHeight)
     if (next) applyCamera(next)
   }, [applyCamera])
+
+  // Design system › Place on canvas: build the documentation frame beside existing work and frame it.
+  const placeDesignSystemRef = useRef<(systemRef?: string) => { rootId: string; nodeCount: number; system: string } | null>(() => null)
+  placeDesignSystemRef.current = (systemRef) => {
+    const pageId = activePageRef.current
+    const doc = designRef.current
+    const tops = doc.filter((node) => (node.pageId || DEFAULT_PAGE.id) === pageId && !node.parentId && node.visible !== false)
+    const right = tops.length ? Math.max(...tops.map((node) => nodeBounds(node).x + nodeBounds(node).width)) : 0
+    const top = tops.length ? Math.min(...tops.map((node) => nodeBounds(node).y)) : 0
+    const fileId = document.documentElement.dataset.variableFileId || 'default'
+    const fileName = activeFile?.name && activeFile.name !== 'Untitled' ? activeFile.name : 'Design system'
+    const variables = readVariables(fileId)
+    const styles = readFileStyles(fileId)
+    const components = doc.filter((node) => node.componentDefinition && !node.componentInstance)
+    // One design system per frame: the requested one (id or name), else the one selected in the panel.
+    const systems = listDesignSystems(variables, styles, components, fileId, fileName)
+    const wanted = systemRef?.trim().toLowerCase()
+    const system = wanted
+      ? systems.find((item) => item.id === systemRef || item.name.toLowerCase() === wanted)
+      : resolveSelected(systems, readSelectedSystem(fileId))
+    if (wanted && !system) throw new Error(`No design system named “${systemRef}”. Systems in this file: ${systems.map((item) => item.name).join(', ') || 'none'}`)
+    const built = buildDesignSystemFrame(
+      {
+        name: system?.name || fileName,
+        variables: scopedVariables(variables, system, fileId),
+        styles: scopedStyles(styles, system, variables, fileId),
+        components: scopedComponents(components, system),
+        allNodes: doc,
+        bindable: true
+      },
+      { x: Math.round(right + (tops.length ? 240 : 0)), y: Math.round(top), pageId }
+    )
+    persistDesign([...doc, ...built.nodes], { historyLabel: 'Placed the design system on the canvas' })
+    setDesignSelectedIds([built.rootId])
+    setSelectedId(null)
+    requestAnimationFrame(() => {
+      const canvas = canvasRef.current
+      const root = designRef.current.find((node) => node.id === built.rootId)
+      if (!canvas || !root) return
+      const next = fitFrames([{ ...nodeBounds(root), id: root.id }] as Parameters<typeof fitFrames>[0], canvas.clientWidth, canvas.clientHeight)
+      if (next) applyCamera(next)
+    })
+    return { rootId: built.rootId, nodeCount: built.nodes.length, system: system?.name || fileName }
+  }
+  // Browser › Design system: read the live page and build its style guide to the right of the browser.
+  const [styleGuideBusy, setStyleGuideBusy] = useState<string | null>(null)
+  const placeStyleGuideRef = useRef<(args: { guide: PageStyleGuide; x: number; y: number }) => { rootId: string; nodeCount: number }>(() => ({ rootId: '', nodeCount: 0 }))
+  placeStyleGuideRef.current = ({ guide, x, y }) => {
+    // Same board as an imported repository: Typography on top, then Color, then Spacing & radius.
+    const built = buildFoundationsBoard(pageGuideAsSystem(guide), { x: Math.round(x), y: Math.round(y), pageId: activePageRef.current }, `Style guide: ${guide.host}`)
+    persistDesign([...designRef.current, ...built.nodes], { historyLabel: `Built a style guide for ${guide.host}`, skipReflow: true })
+    setDesignSelectedIds([built.rootId])
+    return { rootId: built.rootId, nodeCount: built.nodes.length }
+  }
+  const buildStyleGuideForTab = async (tabId: string, placeAt: { x: number; y: number }, busyKey = tabId) => {
+    if (!tabId || styleGuideBusy) return
+    setStyleGuideBusy(busyKey)
+    try {
+      const guide = await window.vanta.extractStyleGuide(tabId)
+      placeStyleGuideRef.current({ guide, x: placeAt.x, y: placeAt.y })
+      setCopyToast(`Built a style guide for ${guide.host}`)
+    } catch (cause) {
+      const msg = cause instanceof Error ? cause.message : String(cause)
+      setCopyToast(`Couldn't read this page: ${msg}`)
+    } finally {
+      setStyleGuideBusy(null)
+    }
+  }
+  const buildStyleGuideFor = async (frameId: string) => {
+    const frame = browsersRef.current.find((item) => item.id === frameId)
+    if (!frame) return
+    await buildStyleGuideForTab(frame.activeTabId, { x: frame.x + frame.width + 80, y: frame.y }, frameId)
+  }
+  const buildStyleGuideFromToolbar = async () => {
+    if (styleGuideBusy) return
+    const selectedFrame = selectedBrowserIds.length === 1 ? browsersRef.current.find((item) => item.id === selectedBrowserIds[0]) : null
+    const selectedUrl = selectedFrame?.tabs.find((tab) => tab.id === selectedFrame.activeTabId)?.url
+    if (selectedFrame && selectedUrl && selectedUrl !== 'about:blank') {
+      await buildStyleGuideFor(selectedFrame.id)
+      return
+    }
+    const chatTab = view === 'canvas' && rail === 'chat' ? chatBrowserTabs.find((tab) => tab.id === activeChatBrowserId) : null
+    if (chatTab?.url && chatTab.url !== 'about:blank') {
+      const canvas = canvasRef.current
+      const center = canvas ? screenToWorld(cameraRef.current, canvas.clientWidth / 2, canvas.clientHeight / 2) : { x: 120, y: 120 }
+      await buildStyleGuideForTab(chatTab.id, { x: center.x + 120, y: center.y - 260 }, chatTab.id)
+      return
+    }
+    setCopyToast('Open a browser page to build its style guide')
+  }
+  const styleGuideAvailable = (() => {
+    const selectedFrame = selectedBrowserIds.length === 1 ? browsers.find((item) => item.id === selectedBrowserIds[0]) : null
+    const selectedUrl = selectedFrame?.tabs.find((tab) => tab.id === selectedFrame.activeTabId)?.url
+    if (selectedUrl && selectedUrl !== 'about:blank') return true
+    if (view === 'canvas' && rail === 'chat') {
+      const chatTab = chatBrowserTabs.find((tab) => tab.id === activeChatBrowserId)
+      if (chatTab?.url && chatTab.url !== 'about:blank') return true
+    }
+    return false
+  })()
+
+
+  useEffect(() => {
+    const open = (event: Event) => setWorkspaceSearch((event as CustomEvent<SearchCategory>).detail || 'All')
+    window.addEventListener(OPEN_WORKSPACE_SEARCH, open)
+    return () => window.removeEventListener(OPEN_WORKSPACE_SEARCH, open)
+  }, [])
+
+  useEffect(() => {
+    const place = (event: Event) => placeDesignSystemRef.current((event as CustomEvent<{ systemId?: string }>).detail?.systemId)
+    window.addEventListener(PLACE_DESIGN_SYSTEM_EVENT, place)
+    return () => window.removeEventListener(PLACE_DESIGN_SYSTEM_EVENT, place)
+  }, [])
+
+  useEffect(() => {
+    let adding = false
+    const place = async (event: Event) => {
+      const { fileId, repo, previewUrl, pages: asked, nearSystemId, quiet, force } = (event as CustomEvent<{fileId:string;repo:import('../main/repositoryRunner').RepositoryInput|null;previewUrl?:string;pages:RepositoryPage[];nearSystemId?:string;quiet?:boolean;force?:boolean}>).detail
+      if (fileId !== activeFileIdRef.current) return
+      if (!asked.length) { if (!quiet) setCopyToast('No pages were found in this repository yet.'); return }
+      // One placement at a time: a second request (the full flow after the main flow) waits instead of being dropped.
+      while (adding) await new Promise(resolve => setTimeout(resolve, 150))
+      if (fileId !== activeFileIdRef.current) return
+      adding = true
+      // Use renderer browser state (not a racing main getBrowsers) so a just-deleted page can be re-added.
+      const pagePath = (url: string) => { try { return new URL(url).pathname.replace(/\/$/, '') || '/' } catch { return '' } }
+      const previewOrigin = (() => { try { return previewUrl ? new URL(previewUrl).origin : '' } catch { return '' } })()
+      const frameOrigin = (frame: import('../shared/types').BrowserFrame) => {
+        const tab = frame.tabs.find((item) => item.id === frame.activeTabId)
+        try { return tab?.url ? new URL(tab.url).origin : '' } catch { return '' }
+      }
+      const matchesRepo = (frame: import('../shared/types').BrowserFrame) => {
+        if (!frame.liveRepository || frame.liveRepository.importPreview) return false
+        if (repo && (frame.liveRepository.name === repo.repo || frame.liveRepository.name.endsWith('/' + repo.repo) || repo.repo.endsWith('/' + frame.liveRepository.name))) return true
+        if (previewOrigin && frameOrigin(frame) === previewOrigin) return true
+        if (previewUrl && frame.liveRepository.name === 'Repository pages') return true
+        return false
+      }
+      const liveFrames = browsersRef.current.filter((frame) => frame.liveRepository && !frame.liveRepository.importPreview)
+      const related = liveFrames.filter(matchesRepo)
+      const onCanvas = new Map<string, import('../shared/types').BrowserFrame>()
+      for (const frame of related) {
+        const tab = frame.tabs.find((item) => item.id === frame.activeTabId)
+        const path = pagePath(tab?.url || '')
+        if (path) onCanvas.set(path, frame)
+      }
+      const requested: RepositoryPage[] = []
+      const already: import('../shared/types').BrowserFrame[] = []
+      for (const page of asked) {
+        const path = page.path.replace(/\/$/, '') || '/'
+        const existing = force ? undefined : onCanvas.get(path)
+        if (!existing) { requested.push({ ...page, path }); continue }
+        const capture = designRef.current.filter((node) => node.liveSourceFrame === existing.id)
+        // Blank Design shell still "occupies" the path — restore Live instead of refusing.
+        if (repositoryDesignRef.current === existing.id && !repositoryCaptureHasContent(capture, existing.id)) {
+          remountRepositoryLiveRef.current(existing.id, existing)
+        }
+        already.push(existing)
+      }
+      if (!requested.length) {
+        adding = false
+        const focus = already[0]
+        if (focus) {
+          setSelectedId(focus.id); setSelectedBrowserIds([focus.id]); setDesignSelectedIds([])
+          nudgeIntoView(focus.x, focus.y, focus.width, focus.height + FRAME_CHROME_HEIGHT)
+          if (!quiet) setCopyToast('Showing the page already on the canvas')
+        } else if (!quiet) setCopyToast('Those pages are already on the canvas')
+        return
+      }
+      const pageId = activePageRef.current
+      const arrows:DesignNode[]=[]
+      try {
+        const canvas = canvasRef.current
+        const center = screenToWorld(cameraRef.current, (canvas?.clientWidth || 1280)/2, (canvas?.clientHeight || 800)/2)
+        const board = nearSystemId ? designRef.current.find(node => !node.parentId && isStyleGuideBoard(node, nearSystemId) && (node.pageId || DEFAULT_PAGE.id) === activePageRef.current) : undefined
+        const x = board ? Math.round(board.x + (board.width || 0) + 240) : Math.round(center.x - 640)
+        const y = board ? Math.round(board.y) : Math.max(Math.round(center.y - 400), ...browsersRef.current.map(frame=>frame.y+frame.height+160), Math.round(center.y - 400))
+        let source = browsersRef.current.find(frame => repo && frame.liveRepository?.name === repo.repo && frame.liveRepository.importPreview)
+          || related[0]
+          || liveFrames[0]
+        let fresh = false
+        // The app the import started becomes the flow's first page, moved into place.
+        if (source?.liveRepository?.importPreview) {
+          const liveRepository = { ...source.liveRepository, importPreview: false }
+          patchFrame(source.id, { x, y, liveRepository })
+          source = { ...source, x, y, liveRepository }
+          fresh = true
+        }
+        if (!source) {
+          if (repo) source = await window.vanta.openRepositoryFrame(repo, {x,y}) || undefined
+          else if (previewUrl) { source = await window.vanta.createBrowser({url:previewUrl,x,y,width:1280,height:800}); source.liveRepository={name:'Repository pages',local:false}; await window.vanta.updateFrame({id:source.id,liveRepository:source.liveRepository}) }
+          else throw new Error('Connect a repository or running application first.')
+          fresh = true
+        }
+        if (!source) { adding = false; return }
+        // Keep the repo identity stable even if flow recording renamed the frame.
+        if (repo && source.liveRepository && source.liveRepository.name !== repo.repo) {
+          const liveRepository = { ...source.liveRepository, name: repo.repo }
+          patchFrame(source.id, { liveRepository })
+          source = { ...source, liveRepository }
+        }
+        // Pages added after the first ones continue the row to the right of what's already there.
+        const row = fresh ? [] : related.filter(frame => frame.id !== source!.id)
+        const rowStart = fresh ? x : Math.max(source.x + source.width, ...row.map(frame => frame.x + frame.width), source.x + source.width) + 240
+        const rowY = fresh ? y : source.y
+        const gap = source.width + 240
+        const markPlacing = (frame: import('../shared/types').BrowserFrame) => {
+          placingLoadsRef.current.add(frame.id)
+          setGeneratingFrames((current) => ({ ...current, [frame.id]: 'Loading page…' }))
+        }
+        const placed: import('../shared/types').BrowserFrame[] = new Array(requested.length)
+        // Reuse import-preview for the first page (navigate in background); create the rest in
+        // parallel so Insert / Generate aren't stuck waiting on each full page load.
+        if (fresh) {
+          const base = (await window.vanta.getBrowsers()).find(item => item.id === source!.id)?.tabs.find(tab => tab.id === source!.activeTabId)?.url
+          if (!base) throw new Error('The repository preview has not started.')
+          placed[0] = source
+          markPlacing(source)
+          void window.vanta.navigate(source.activeTabId, new URL(requested[0].path, base).href)
+          if (!quiet) {
+            setSelectedId(source.id); setSelectedBrowserIds([source.id]); setDesignSelectedIds([])
+            nudgeIntoView(source.x, source.y, source.width, source.height + FRAME_CHROME_HEIGHT)
+          }
+          const rest = await Promise.all(requested.slice(1).map(async (page, offset) => {
+            if (fileId !== activeFileIdRef.current || pageId !== activePageRef.current) throw new Error('Page import stopped because you switched files or canvas pages.')
+            const index = offset + 1
+            const frame = await window.vanta.addRepositoryPage(source!.id, page.path, { x: rowStart + index * gap, y: rowY })
+            markPlacing(frame)
+            return { index, frame }
+          }))
+          for (const item of rest) placed[item.index] = item.frame
+        } else {
+          const created = await Promise.all(requested.map(async (page, index) => {
+            if (fileId !== activeFileIdRef.current || pageId !== activePageRef.current) throw new Error('Page import stopped because you switched files or canvas pages.')
+            const frame = await window.vanta.addRepositoryPage(source!.id, page.path, { x: rowStart + index * gap, y: rowY })
+            markPlacing(frame)
+            return { index, frame }
+          }))
+          for (const item of created) placed[item.index] = item.frame
+          if (!quiet && placed[0]) {
+            setSelectedId(placed[0].id); setSelectedBrowserIds([placed[0].id]); setDesignSelectedIds([])
+            nudgeIntoView(placed[0].x, placed[0].y, placed[0].width, placed[0].height + FRAME_CHROME_HEIGHT)
+          }
+        }
+        for (let index = 1; index < placed.length; index++) {
+          const previous = placed[index - 1], frame = placed[index]
+          if (!previous || !frame) continue
+          arrows.push({ id: crypto.randomUUID(), type: 'arrow', x: previous.x + previous.width, y: rowY + source.height / 2, width: 240, height: 0, stroke: '#777777', strokeWidth: 2, pageId })
+        }
+        // Safety: if a tab never reports loading=false, drop the shimmer after a few seconds.
+        for (const frame of placed) {
+          if (!frame) continue
+          const id = frame.id
+          window.setTimeout(() => {
+            if (!placingLoadsRef.current.has(id)) return
+            placingLoadsRef.current.delete(id)
+            setGeneratingFrames((current) => {
+              if (!(id in current)) return current
+              const nextMap = { ...current }
+              delete nextMap[id]
+              return nextMap
+            })
+            markFramesArriving([id], 1100)
+          }, 8000)
+        }
+      } catch(error){if (!quiet) setCopyToast(error instanceof Error?error.message:'Could not add repository pages.')}
+      finally {if(arrows.length&&fileId===activeFileIdRef.current)persistDesign([...designRef.current,...arrows],{preserveLayout:true,historyLabel:'Added repository page flow'});adding=false}
+    }
+    const listener=(event:Event)=>{void place(event)}
+    window.addEventListener(PLACE_REPOSITORY_PAGES,listener)
+    return()=>window.removeEventListener(PLACE_REPOSITORY_PAGES,listener)
+  }, [])
+
+  useEffect(() => {
+    const importBaselines = new Map<string, { buildId: string; apply: ReturnType<typeof prepareRepositoryBuild> }>()
+    let lastBuildFocus = ''
+    const onImportedComponents = (event: Event) => {
+      const detail = (
+        event as CustomEvent<{ fileId: string; systemId: string; nodes: DesignNode[]; refresh?: boolean; placeOnCanvas?: boolean; partial?: boolean; buildId?: string; buildDone?: boolean; focusPath?: string; fullNodes?: DesignNode[]; replaceAll?: boolean; libraryPage?: string }>
+      ).detail
+      const { fileId, systemId, refresh, partial, buildId, buildDone, replaceAll, libraryPage } = detail
+      let { nodes, placeOnCanvas, focusPath, fullNodes } = detail
+      const isActive = fileId === activeFileIdRef.current
+      // Library mode: the whole catalog lives on its own page (like a Figma components page) and the
+      // page you're on only gets a small preview, so importing a repo doesn't flood the canvas.
+      if (refresh && libraryPage && isActive) {
+        const libraryPageId = ensureLibraryPage(libraryPage)
+        const onLibrary = (list: DesignNode[]) => list.map((node) => ({ ...node, pageId: libraryPageId }))
+        nodes = onLibrary(nodes)
+        fullNodes = fullNodes && onLibrary(fullNodes)
+        placeOnCanvas = false
+        focusPath = undefined
+      }
+      if (refresh) {
+        const current = isActive ? designRef.current : designsByFileRef.current[fileId]
+        if (!current) return
+        const byPath = new Map(current.filter((node) => node.systemId === systemId && !node.parentId &&
+          node.repositoryComponentPath?.startsWith('rendered:')).map((node) => [node.repositoryComponentPath, node]))
+        const anchor = nodes.find((node) => !node.parentId && byPath.has(node.repositoryComponentPath))
+        const oldAnchor = anchor && byPath.get(anchor.repositoryComponentPath)
+        const show = isActive && !libraryPage && (placeOnCanvas || !byPath.size)
+        const viewport = canvasRef.current
+        // A new build starts right under the colors & type board when there is one, so nothing has
+        // to move once the import finishes; otherwise it starts where the person is looking.
+        const foundations = current.find((node) => !node.parentId && isStyleGuideBoard(node, systemId))
+        const placement = oldAnchor && anchor ? { x: oldAnchor.x - anchor.x, y: oldAnchor.y - anchor.y }
+          : libraryPage ? { x: 0, y: 0 }
+          : show ? foundations ? { x: foundations.x, y: foundations.y + (foundations.height || 0) + 160 }
+            : screenToWorld(cameraRef.current, 120, 120) : null
+        const positioned = placement ? nodes.map((node) => node.parentId ? node : {
+          ...node, x: node.x + placement.x, y: node.y + placement.y
+        }) : nodes
+        const importKey = fileId + ':' + systemId
+        if (buildId && fullNodes && importBaselines.get(importKey)?.buildId !== buildId) {
+          const allPositioned = placement ? fullNodes.map(node => node.parentId ? node : { ...node, x: node.x + placement.x, y: node.y + placement.y }) : fullNodes
+          importBaselines.set(importKey, { buildId, apply: prepareRepositoryBuild(current, allPositioned, systemId, !replaceAll) })
+        }
+        const plan = buildId ? importBaselines.get(importKey) : undefined
+        const next = plan ? plan.apply(current, positioned) : refreshRepositoryComponents(current, positioned, systemId, partial)
+        if (buildDone) importBaselines.delete(importKey)
+        if (isActive) {
+          persistDesign(bindToDesignSystem(next, readVariables(fileId), readFileStyles(fileId), systemId), { skipReflow: true, skipHistory: true, skipComponentSync: Boolean(buildId && !buildDone) })
+
+          if (!partial) sendDesignToMain(designRef.current)
+        }
+        else designsByFileRef.current[fileId] = next
+        const focusKey = importKey + ':' + focusPath
+        if (isActive && focusPath && focusKey !== lastBuildFocus) {
+          const target = next.find(node => node.systemId === systemId && node.repositoryComponentPath === focusPath)
+          if (target) {
+            lastBuildFocus = focusKey
+            // Follow the build: keep the component that just landed on screen and animate it in.
+            const parent = target.parentId ? next.find(node => node.id === target.parentId) : undefined
+            const worldX = target.x + (parent && !parent.parentId ? parent.x : 0)
+            const worldY = target.y + (parent && !parent.parentId ? parent.y : 0)
+            followWorldRect(worldX, worldY, Math.min(target.width || 700, 1000), Math.min(target.height || 500, 600))
+            // Every layer of the component (they render flat), plus its label and backdrop card.
+            const revealed = [target.id]
+            const inside = new Set(revealed)
+            for (const node of next) {
+              if (node.parentId === target.parentId && node.systemId === systemId &&
+                (node.name === `${target.name} label` || node.name === `${target.name} card`)) revealed.push(node.id)
+            }
+            for (let grew = true; grew;) {
+              grew = false
+              for (const node of next) if (node.parentId && inside.has(node.parentId) && !inside.has(node.id)) { inside.add(node.id); revealed.push(node.id); grew = true }
+            }
+            setRevealIds((current) => [...new Set([...current, ...revealed])])
+            window.setTimeout(() => setRevealIds((current) => current.filter((id) => !revealed.includes(id))), 900)
+          }
+        }
+        if (show) {
+          const first = next.find((node) => node.systemId === systemId && !node.parentId && !node.componentInstance &&
+            node.repositoryComponentPath?.startsWith('rendered:'))
+          if (first) frameWorldRect(first.x, first.y, first.width || 160, first.height || 80)
+          // A live build reports its progress in the design system chat instead.
+          if (!buildId) setCopyToast(`Added ${positioned.filter((node) => node.componentDefinition).length} rendered components`)
+        }
+        return
+      }
+      if (!isActive) return
+      const existing = new Set(
+        designRef.current
+          .filter((n) => n.componentDefinition && n.systemId === systemId)
+          .map((n) => n.repositoryComponentPath || (n.name || '').toLowerCase())
+      )
+      const masterIds = new Set<string>()
+      for (const n of nodes) {
+        if (!n.componentDefinition) continue
+        const key = n.repositoryComponentPath || (n.name || '').toLowerCase()
+        if (key && !existing.has(key)) masterIds.add(n.id)
+      }
+      if (!masterIds.size) return
+      const included = new Set<string>()
+      const queue = [...masterIds]
+      while (queue.length) {
+        const id = queue.pop()!
+        if (included.has(id)) continue
+        included.add(id)
+        for (const child of nodes) if (child.parentId === id) queue.push(child.id)
+      }
+      const toAdd = nodes.filter((n) => included.has(n.id))
+      persistDesign([...designRef.current, ...toAdd])
+    }
+    const onRemoveComponents = (event: Event) => {
+      const { fileId, systemId } = (event as CustomEvent<{ fileId: string; systemId: string }>).detail
+      if (fileId !== activeFileIdRef.current || !systemId) return
+      const doomed = new Set(designRef.current.filter((n) => n.systemId === systemId).map((n) => n.id))
+      if (!doomed.size) return
+      let changed = true
+      while (changed) {
+        changed = false
+        for (const node of designRef.current) {
+          if (doomed.has(node.id) || !node.parentId || !doomed.has(node.parentId)) continue
+          doomed.add(node.id)
+          changed = true
+        }
+      }
+      persistDesign(designRef.current.filter((n) => !doomed.has(n.id)))
+    }
+    const onFoundations = (event: Event) => {
+      const { fileId, systemId } = (event as CustomEvent<{ fileId: string; systemId: string }>).detail
+      if (fileId !== activeFileIdRef.current) return
+      const variables = readVariables(fileId), styles = readFileStyles(fileId)
+      const system = listDesignSystems(variables, styles, [], fileId, 'Design system').find(s => s.id === systemId)
+      if (!system) return
+      const scoped = scopedVariables(variables, system, fileId)
+      if (!scoped.variables.length && !styles.some(s => s.systemId === systemId)) return
+      // The board is called "Style Guide"; it's found by its system tag (or its old name) when rebuilt.
+      const marker = 'Style Guide'
+      const old = designRef.current.find(n => !n.parentId && isStyleGuideBoard(n, systemId))
+      const point = old || screenToWorld(cameraRef.current, 380, 260)
+      // Typography on top, then Color, then Spacing & radius, stacked on gray boards.
+      const built = buildFoundationsBoard({ name: system.name, variables: scoped,
+        styles: scopedStyles(styles, system, variables, fileId), components: [], allNodes: [], bindable: true },
+        { x: point.x, y: point.y, pageId: activePageRef.current }, marker)
+      const foundationRoot = built.nodes.find(n => n.id === built.rootId)!
+      foundationRoot.repositoryComponentPath = STYLE_GUIDE_TAG + systemId
+      const removed = new Set(old ? [old.id] : [])
+      let changed = true
+      while (changed) {
+        changed = false
+        for (const n of designRef.current) if (n.parentId && removed.has(n.parentId) && !removed.has(n.id)) {
+          removed.add(n.id); changed = true
+        }
+      }
+      const catalogRoots = designRef.current.filter(n => n.systemId === systemId && !n.parentId && n.pageId === activePageRef.current &&
+        n.repositoryComponentPath?.startsWith('rendered:category:'))
+      const dx = catalogRoots.length ? point.x - Math.min(...catalogRoots.map(n => n.x)) : 0
+      const dy = catalogRoots.length ? point.y + (foundationRoot.height || 0) + 160 - Math.min(...catalogRoots.map(n => n.y)) : 0
+      const ids = new Set(catalogRoots.map(n => n.id))
+      persistDesign([...designRef.current.filter(n => !removed.has(n.id)).map(n => ids.has(n.id) ? { ...n, x: n.x + dx, y: n.y + dy } : n), ...built.nodes],
+        { skipReflow: true, skipHistory: true })
+      const bound = bindToDesignSystem(designRef.current, variables, styles, systemId)
+      if (bound.some((node, index) => node !== designRef.current[index])) persistDesign(bound, { skipReflow: true, skipHistory: true })
+      sendDesignToMain(designRef.current)
+      if (!old) nudgeIntoView(point.x, point.y, 700, 500)
+    }
+    window.addEventListener('scobe:repository-foundations', onFoundations)
+    const onImportStatus = (event: Event) => {
+      const { fileId, text } = (event as CustomEvent<{ fileId: string; text: string }>).detail
+      if (fileId !== activeFileIdRef.current) return
+      setRepositoryBuildStatus(text)
+    }
+    window.addEventListener('scobe:repository-import-status', onImportStatus)
+    window.addEventListener('scobe:design-system-components', onImportedComponents)
+    window.addEventListener('scobe:design-system-remove-components', onRemoveComponents)
+    return () => {
+      window.removeEventListener('scobe:repository-foundations', onFoundations)
+      window.removeEventListener('scobe:repository-import-status', onImportStatus)
+      window.removeEventListener('scobe:design-system-components', onImportedComponents)
+      window.removeEventListener('scobe:design-system-remove-components', onRemoveComponents)
+    }
+  }, [])
 
   const zoomBy = (factor: number) => {
     const canvas = canvasRef.current
@@ -4161,6 +5800,13 @@ export function App() {
     if (!canvas) return
     applyCamera(zoomAt(cameraRef.current, canvas.clientWidth / 2, canvas.clientHeight / 2, zoom))
   }
+
+  useEffect(()=>{
+    const action=(event:Event)=>{const {kind,amount}=(event as CustomEvent).detail;if(kind==='zoom')zoomTo(amount);else if(kind==='in')zoomBy(1.25);else if(kind==='out')zoomBy(.8);else if(kind==='fit')fitView();else if(kind==='selection'){const canvas=canvasRef.current;if(!canvas)return;const nodes=designRef.current.filter(n=>designSelectedRef.current.includes(n.id));const frames=nodes.map(n=>({...nodeBounds(n),id:n.id}));const next=fitFrames(frames as Parameters<typeof fitFrames>[0],canvas.clientWidth,canvas.clientHeight);if(next)applyCamera(next)}}
+    const settings=()=>{if(pixelGridRef.current)paintPixelGrid(pixelGridRef.current,cameraRef.current)}
+    window.addEventListener('scobe:canvas-view-action',action);window.addEventListener('scobe:canvas-view-settings',settings)
+    return()=>{window.removeEventListener('scobe:canvas-view-action',action);window.removeEventListener('scobe:canvas-view-settings',settings)}
+  },[])
 
   const pendingAgentOpenUrl = useRef<string | null>(null)
 
@@ -4188,6 +5834,35 @@ export function App() {
     },
     [activeFileId, codingRecents, files]
   )
+
+  useEffect(() => {
+    const onSend = (event: Event) => {
+      const detail = (event as CustomEvent<DevSendAgentDetail>).detail
+      if (!detail?.agentId || !detail.prompt) return
+      void navigator.clipboard.writeText(detail.prompt).catch(() => undefined)
+      flashCopyToast(`Copied — paste into ${getCodingAgentMeta(detail.agentId).name}`)
+      if (detail.openAgent !== false) openCodingAgent(detail.agentId)
+    }
+    window.addEventListener(DEV_SEND_AGENT_EVENT, onSend)
+    return () => window.removeEventListener(DEV_SEND_AGENT_EVENT, onSend)
+  }, [openCodingAgent])
+
+  useEffect(() => {
+    if (tool !== 'eyedropper') return
+    let cancelled = false
+    void (async () => {
+      const color = await sampleColor('hex')
+      if (cancelled) return
+      if (color) {
+        void navigator.clipboard.writeText(color).catch(() => undefined)
+        flashCopyToast(`Copied ${color}`)
+      }
+      setTool('pointer')
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [tool])
 
   useEffect(() => {
     if (!codingActive) return
@@ -4284,6 +5959,8 @@ export function App() {
         setDeepSelectHeld(true)
       }
       const meta = event.ctrlKey || event.metaKey
+      if (railRef.current === 'variables') return
+      if (meta && event.altKey && event.code === 'KeyK' && !typing) { event.preventDefault(); createComponentFromSelection(); return }
       // Canvas undo/redo — always, except while typing in fields or during SVG/vectorize generation.
       if (meta && event.key.toLowerCase() === 'z' && !typing) {
         event.preventDefault()
@@ -4344,6 +6021,42 @@ export function App() {
         } else {
           closeBrowserTab(frame.id, frame.activeTabId)
         }
+      } else if (meta && event.shiftKey && !event.altKey && event.code === 'KeyH' && designSelectedRef.current.length) {
+        event.preventDefault()
+        toggleSelectionVisible()
+      } else if (meta && event.shiftKey && !event.altKey && event.code === 'KeyL' && designSelectedRef.current.length) {
+        event.preventDefault()
+        toggleSelectionLock()
+      } else if (!meta && event.shiftKey && !event.altKey && event.code === 'KeyH' && designSelectedRef.current.length) {
+        event.preventDefault()
+        flipSelection('x')
+      } else if (!meta && event.shiftKey && !event.altKey && event.code === 'KeyV' && designSelectedRef.current.length) {
+        event.preventDefault()
+        flipSelection('y')
+      } else if (meta && event.altKey && !event.shiftKey && event.code === 'KeyG' && designSelectedRef.current.length) {
+        event.preventDefault()
+        frameSelected()
+      } else if (meta && event.shiftKey && !event.altKey && event.code === 'KeyG' && designSelectedRef.current.length) {
+        event.preventDefault()
+        ungroupSelected()
+      } else if (meta && !event.shiftKey && !event.altKey && event.code === 'KeyG' && designSelectedRef.current.length) {
+        event.preventDefault()
+        groupSelected()
+      } else if (meta && event.altKey && !event.shiftKey && event.code === 'KeyB' && designSelectedRef.current.length) {
+        event.preventDefault()
+        detachInstancesInSelection()
+      } else if (meta && event.altKey && !event.shiftKey && event.code === 'KeyM' && designSelectedRef.current.length) {
+        event.preventDefault()
+        maskSelection()
+      } else if (meta && !event.altKey && !event.shiftKey && event.code === 'KeyE' && designSelectedRef.current.length) {
+        event.preventDefault()
+        flattenSelected()
+      } else if (meta && event.altKey && !event.shiftKey && event.code === 'KeyO' && designSelectedRef.current.length) {
+        event.preventDefault()
+        outlineStrokeSelected()
+      } else if (!meta && !event.altKey && (event.key === ']' || event.key === '[') && designSelectedRef.current.length) {
+        event.preventDefault()
+        moveSelectionZ(event.key === ']' ? 'front' : 'back')
       } else if (meta && event.key.toLowerCase() === 'l') {
         event.preventDefault()
         void navigator.clipboard.writeText('vanta://file/' + (activeFile?.id || 'untitled')).catch(() => undefined)
@@ -4460,8 +6173,10 @@ export function App() {
         pasteClipboard('replace')
       } else if (meta && event.key.toLowerCase() === 'v' && !event.altKey && !event.shiftKey) {
         if (designClipboard.current?.length) {
-          event.preventDefault()
-          pasteClipboard('default')
+          // Let the system paste run first: a Scobe Snapshot copied from the Chrome extension wins
+          // over layers copied earlier in Scobe (the paste listener cancels this timer).
+          window.clearTimeout(layerPasteTimerRef.current)
+          layerPasteTimerRef.current = window.setTimeout(() => pasteClipboard('default'), 0)
         }
       } else if (meta && event.key.toLowerCase() === 'c' && event.altKey) {
         event.preventDefault()
@@ -4478,8 +6193,11 @@ export function App() {
       } else if (!meta && event.key.toLowerCase() === 's' && event.shiftKey) {
         setTool('section')
       } else if (!meta && event.key.toLowerCase() === 'b') {
-        setTool('browser')
-        setRightOpen(true)
+        // The browser version has no live browsers on the canvas.
+        if (!IS_WEB) {
+          setTool('browser')
+          setRightOpen(true)
+        }
       } else if (!meta && event.key.toLowerCase() === 'r') {
         setShapeKind('rect')
         setTool('shape')
@@ -4491,6 +6209,8 @@ export function App() {
         setTool('comment')
       } else if (!meta && event.key.toLowerCase() === 'm' && !event.shiftKey) {
         setTool('measure')
+      } else if (!meta && event.key.toLowerCase() === 'i' && readDevMode()) {
+        setTool('eyedropper')
       } else if (!meta && event.key.toLowerCase() === 'o') {
         setShapeKind('ellipse')
         setTool('shape')
@@ -4515,6 +6235,7 @@ export function App() {
             holes.current.delete(id)
             void window.vanta.closeBrowser(id)
           }
+          discardRepositoryFrameState(browserIds)
           const next = browsersRef.current.filter((item) => !browserIds.includes(item.id))
           setBrowsers(next)
           browsersRef.current = next
@@ -4527,12 +6248,17 @@ export function App() {
         if (designSelectedRef.current.length) {
           const selected = new Set(designSelectedRef.current)
           const keepChildren = meta
+          const designId = repositoryDesignRef.current
           if (keepChildren) {
             persistDesign(
               designRef.current
                 .filter((node) => !selected.has(node.id))
                 .map((node) => (node.parentId && selected.has(node.parentId) ? { ...node, parentId: null } : node))
             )
+            if (designId && !repositoryCaptureHasContent(designRef.current, designId)) {
+              const frame = browsersRef.current.find((item) => item.id === designId)
+              remountRepositoryLive(designId, frame)
+            }
           } else {
             let ids = new Set(selected)
             let changed = true
@@ -4546,6 +6272,10 @@ export function App() {
               }
             }
             persistDesign(designRef.current.filter((node) => !ids.has(node.id)))
+            if (designId && !repositoryCaptureHasContent(designRef.current, designId)) {
+              const frame = browsersRef.current.find((item) => item.id === designId)
+              remountRepositoryLive(designId, frame)
+            }
           }
           setDesignSelectedIds([])
         }
@@ -4560,7 +6290,7 @@ export function App() {
             node.parentId === current.parentId &&
             node.type !== 'comment' &&
             node.visible !== false &&
-            (current.parentId || (node.pageId || DEFAULT_PAGE.id) === activePageRef.current)
+            (current.parentId || (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null))
         )
         const index = siblings.findIndex((node) => node.id === current.id)
         if (siblings.length < 2 || index < 0) return
@@ -4685,6 +6415,8 @@ export function App() {
     setSelectedBrowserIds([created.id])
     selectedBrowserRef.current = [created.id]
     setDesignSelectedIds([])
+    knownBrowserIdsRef.current?.add(created.id)
+    markFramesArriving([created.id])
     openTabsSidebar()
     await window.vanta.updateFrame({ id: created.id, x, y, width, height })
     return created
@@ -4764,7 +6496,7 @@ export function App() {
     const sameName = designRef.current.filter(
       (node) =>
         node.type === 'frame' &&
-        (node.pageId || DEFAULT_PAGE.id) === activePageRef.current &&
+        (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null) &&
         (node.name === preset.name || node.name?.startsWith(`${preset.name} -`))
     ).length
     const name = `${preset.name} - ${sameName + 1}`
@@ -4805,7 +6537,7 @@ export function App() {
 
   const openCommentThread = (id: string) => {
     setActiveCommentId(id)
-    setDesignSelectedIds([id])
+    setDesignSelectedIds([])
     setSelectedId(null)
     setCommentDraftText('')
     persistDesign(
@@ -4821,28 +6553,14 @@ export function App() {
 
   const chooseMode = (next: SwitchMode) => {
     exitCreateSvg()
-    setSwitchMode(next)
     setInspectOn(false)
     if (next === 'chat') {
-      // Hide native BrowserViews before React swaps the page — they paint above HTML
-      // and otherwise sit over chat until the next layout pass.
-      onCanvasRef.current = false
-      syncLayout()
-      clearAgentFsToolbarTimer()
-      agentFsPending.current = null
-      setToolbarHiddenForAgentFs(false)
-      setChatPoppedOut(false)
-      setTool('pointer')
-      setHandMode(false)
-      setView('canvas')
       setRail('chat')
       setLeftOpen(true)
+      setChatPoppedOut(false)
       return
     }
-    if (rail === 'chat') {
-      setRail('file')
-      setChatPoppedOut(false)
-    }
+    setSwitchMode(next)
     if (next === 'draw') {
       if (toolRef.current === 'pointer' || toolRef.current === 'hand' || toolRef.current === 'scale') {
         setTool('pen')
@@ -5035,11 +6753,13 @@ export function App() {
           unread: true
         }
         persistDesign([...withoutDraft, node])
-        setDesignSelectedIds([id])
+        setDesignSelectedIds([])
         setSelectedId(null)
         setActiveCommentId(id)
         setCommentDraftText('')
         setRightOpen(true)
+        setTool('pointer')
+        setDrawCursor(null)
         return
       }
       if (currentTool === 'widget') {
@@ -5062,7 +6782,7 @@ export function App() {
         currentTool === 'text-on-path' || currentTool === 'text'
           ? findTextPathTarget(
               point,
-              designRef.current.filter((node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current)
+              designRef.current.filter((node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null))
             )
           : null
       // Text on path tool requires a path. Text tool only places on a path while hovering it.
@@ -5210,50 +6930,78 @@ export function App() {
     event.currentTarget.setPointerCapture(event.pointerId)
   }
 
-  const sendChat = async () => {
-    const text = chatInput.trim()
-    if (text && jev.on) {
+  const canvasChatContext = () => {
+    const selected = designSelectedRef.current
+      .map(id => designRef.current.find(node => node.id === id))
+      .filter((node): node is DesignNode => Boolean(node))
+    if (!selected.length) return '\n\n[Canvas context] Nothing is selected.'
+    const items = selected.slice(0, 40).map(node => `${node.id} (${node.type}${node.name ? ` “${node.name.slice(0, 100)}”` : ''}, ${Math.round(node.width || 0)}×${Math.round(node.height || 0)})`)
+    return `\n\n[Canvas context] Selected layers: ${items.join('; ')}.${selected.length > 40 ? ` ${selected.length - 40} more layers selected; inspect their frame if needed.` : ''}`
+  }
+
+  const sendChat = async (submitted?: string, editIndex?: number) => {
+    const text = (submitted ?? chatInput).trim()
+    if (!text || agentBusy || agentChatRef.current || !activeChat) return
+    if (needsConnectedAgent(text)) {
+      setCanvasBuildNotice(true)
       setChatInput('')
-      jev.apply(text)
       return
     }
-    if (!text || agentBusy || !activeChat) return
-    if (rail !== 'chat' && !chatPoppedOut) {
-      onCanvasRef.current = false
-      syncLayout()
-      setSwitchMode('chat')
-      setRail('chat')
-      setLeftOpen(true)
+    if (editIndex == null && !chatAttachments.length && jev.tryQuickEdit(text)) {
+      setChatInput('')
+      return
     }
     setChatInput('')
     const chatId = activeChat.id
+    const baseMessages = editIndex == null ? activeChat.messages : activeChat.messages.slice(0, editIndex)
+    const attachments = chatAttachments
+    setChatAttachments([])
+    const startedAt = Date.now()
     const titled = activeChat.title === 'New chat' ? text.slice(0, 42) : activeChat.title
     setChats((current) =>
       current.map((chat) =>
         chat.id === chatId
-          ? { ...chat, title: titled, messages: [...chat.messages, { role: 'user', text }] }
+          ? { ...chat, title: titled, messages: [...baseMessages, { role: 'user', text, attachments, createdAt: startedAt }, { role: 'assistant', text: '', startedAt }] }
           : chat
       )
     )
-    const nextHistory = [...(chatHistories.current.get(chatId) || historyRef.current), { role: 'user' as const, text }]
+    const previous = baseMessages.filter(message => (message.role === 'user' || message.role === 'assistant') && message.text.trim()).map(message => ({ role: message.role as 'user' | 'assistant', text: message.text + attachmentContext(message.attachments || []), images: (message.attachments || []).flatMap(item => item.image ? [item.image] : []) }))
+    const nextHistory = [...previous, { role: 'user' as const, text: text + canvasChatContext() + attachmentContext(attachments), images: attachments.flatMap(item => item.image ? [item.image] : []) }]
+    agentChatRef.current = chatId
+    agentTextRef.current = ''
+    sendDesignToMain(designRef.current)
     chatHistories.current.set(chatId, nextHistory)
     historyRef.current = nextHistory
     setAgentBusy(true)
     try {
-      await window.vanta.runAgent(nextHistory)
+      await window.vanta.runAgent(nextHistory, resolveChatModel(activeChat?.model), chatId)
     } catch (error) {
       setChats((current) =>
         current.map((chat) =>
           chat.id === chatId
             ? {
                 ...chat,
-                messages: [...chat.messages, { role: 'system', text: error instanceof Error ? error.message : String(error) }]
+                messages: [...chat.messages.map(message => message.startedAt && !message.finishedAt ? { ...message, finishedAt: Date.now() } : message), { role: 'system', text: error instanceof Error ? error.message : String(error) }]
               }
             : chat
         )
       )
+      agentChatRef.current = null
       setAgentBusy(false)
     }
+  }
+
+  voiceSubmitRef.current = async text => {
+    await jev.whenIdle()
+    setChatInput(text)
+    if (rail === 'chat') {
+      await sendChat(text)
+    } else {
+      // Voice on the canvas stays a Jev edit with the current pointed/selected target.
+      if (!jev.tryQuickEdit(text)) await sendChat(text)
+    }
+    await jev.whenIdle()
+    setChatInput('')
   }
 
   /** Structure / app actions requested from chat. Values come from the user's words. */
@@ -5273,6 +7021,45 @@ export function App() {
     const align = (action: AlignAction, what: string) => {
       alignSelection(action)
       return { summary: `Aligned ${what} of ${layers}` }
+    }
+
+    // Design system: variables, modes, scales, aliases, scopes, text styles and variable bindings.
+    if (id === 'design_tokens' || id === 'text_style' || id === 'bind_variable' || id === 'build_design_system' || id === 'build_component') {
+      const fileId = activeFileIdRef.current || 'default'
+      // Components land to the right of everything already on this page.
+      const placeComponents = (specs: ComponentSpec[]) => {
+        const onPage = designRef.current.filter((node) => node.pageId === activePageRef.current && !node.parentId)
+        const right = onPage.length ? Math.max(...onPage.map((node) => node.x + (node.width || 0))) + 160 : 0
+        const top = onPage.length ? Math.min(...onPage.map((node) => node.y)) : 0
+        const result = buildCourseComponents(fileId, specs, designRef.current, activePageRef.current, { x: right, y: top })
+        if (result.nodes.length) {
+          persistDesign([...designRef.current, ...result.nodes])
+          const first = result.nodes[0]
+          nudgeIntoView(first.x, first.y, first.width || 400, first.height || 300)
+        }
+        return result
+      }
+      if (id === 'build_component') {
+        const specs = courseComponentsFor(request)
+        if (!specs.length) return { error: 'I can build the button, label, field, input, menu item and menu components. Try “build the button component”.' }
+        const result = placeComponents(specs)
+        return result.error ? { error: result.error } : { summary: `Built ${result.built.join(', ')}` }
+      }
+      if (id === 'build_design_system') {
+        return buildCourseDesignSystem(fileId).then((result) => {
+          if (result.error) return { error: result.error }
+          const components = placeComponents(COURSE_COMPONENTS)
+          return components.error ? { error: components.error } : { summary: `${result.summary}, and the ${components.built.join(', ')} components` }
+        })
+      }
+      const result = runDesignRequest(fileId, request, (field, variableId) => {
+        const ids = new Set(selectedNodes.map((node) => node.id))
+        const bound = bindVariableToNodes(designRef.current, ids, readVariables(fileId), field, variableId)
+        if (!bound.count) return { error: `That variable can't be applied to the ${field.replace(/^layout\./, '')} of the selection (check its scope and the layer type).` }
+        persistDesign(bound.nodes)
+        return { summary: `Applied ${bound.name} to ${bound.count} layer${bound.count === 1 ? '' : 's'}` }
+      })
+      return result.error ? { error: result.error } : { summary: result.summary || 'Done' }
     }
 
     if (id.startsWith('create_')) {
@@ -5436,21 +7223,16 @@ export function App() {
       return { error: 'Claude needs an API key. Add ANTHROPIC_API_KEY to the project .env (get one at console.anthropic.com/settings/keys) and restart Scobe.' }
     }
     if (agentBusy) return { error: 'Claude is still working on the last request.' }
-    const selectedNodes = designSelectedRef.current
-      .map((nodeId) => designRef.current.find((node) => node.id === nodeId))
-      .filter((node): node is DesignNode => Boolean(node))
-    const context = selectedNodes.length
-      ? `\n\n[Canvas context] Selected layers: ${selectedNodes
-          .map((node) => `${node.id} (${node.type}${node.name ? ` “${node.name}”` : ''}, ${Math.round(node.width || 0)}×${Math.round(node.height || 0)})`)
-          .join('; ')}.`
-      : '\n\n[Canvas context] Nothing is selected.'
+    const context = canvasChatContext()
     const chatId = activeChatIdRef.current || resolvedChatId
     const nextHistory = [...(chatHistories.current.get(chatId) || historyRef.current), { role: 'user' as const, text: request + context }]
     chatHistories.current.set(chatId, nextHistory)
     historyRef.current = nextHistory
     sendDesignToMain(designRef.current)
+    agentChatRef.current = chatId
+    agentTextRef.current = ''
     setAgentBusy(true)
-    void window.vanta.runAgent(nextHistory).catch((error) => {
+    void window.vanta.runAgent(nextHistory, resolveChatModel(chats.find(chat => chat.id === chatId)?.model), chatId).catch((error) => {
       setChats((current) =>
         current.map((chat) =>
           chat.id === chatId
@@ -5458,12 +7240,15 @@ export function App() {
             : chat
         )
       )
+      agentChatRef.current = null
       setAgentBusy(false)
     })
-    return { summary: 'Claude is building this. Its steps show below.' }
+    return { summary: 'Checking your canvas request. Quick edits stay here; larger builds use your connected agent.' }
   }
 
   const selectChat = (id: string) => {
+    setChatPane('chat')
+    setChatAttachments([])
     if (resolvedChatId) chatHistories.current.set(resolvedChatId, historyRef.current)
     setActiveChatId(id)
     historyRef.current = chatHistories.current.get(id) || []
@@ -5471,6 +7256,8 @@ export function App() {
   }
 
   const newChat = () => {
+    setChatPane('chat')
+    setChatAttachments([])
     if (resolvedChatId) chatHistories.current.set(resolvedChatId, historyRef.current)
     const session = createChatSession()
     setChats((current) => [session, ...current])
@@ -5501,19 +7288,29 @@ export function App() {
     setView('canvas')
   }
 
-  const addFile = (name?: string) => {
+  const addFile = (name?: string, folder?: string) => {
     rememberActiveDesign()
     const id = crypto.randomUUID()
     const nextName = name?.trim() || `File ${files.length + 1}`
     designsByFileRef.current[id] = []
-    setFiles((current) => [...current, { id, name: nextName.slice(0, 48), editedAt: Date.now() }])
+    setFiles((current) => [...current, { id, name: nextName.slice(0, 48), folder, editedAt: Date.now() }])
     setActiveFileId(id)
     applyFileDesign(id, [])
     setView('canvas')
   }
 
-  const closeFile = (id: string) => {
+  const reopenClosedFile=async(archiveId:string)=>{
+    if(reopeningFileRef.current.has(archiveId))return;reopeningFileRef.current.add(archiveId)
+    try{const record=await loadClosedFile(archiveId);if(!record)throw new Error('This closed file is no longer available.');const id=files.some(f=>f.id===record.file.id)?crypto.randomUUID():record.file.id;rememberActiveDesign();writeVariables(id,record.variables);designsByFileRef.current[id]=record.nodes;setFiles(current=>[...current,{...record.file,id,editedAt:Date.now()}]);setActiveFileId(id);activeFileIdRef.current=id;if(record.pages.length){pagesRef.current=record.pages;activePageRef.current=record.activePageId||record.pages[0].id;persistPages(record.pages,activePageRef.current)}applyFileDesign(id,record.nodes);setClosedFiles(consumeClosedFile(archiveId));setView('canvas')}catch(error){setCopyToast(error instanceof Error?error.message:'Could not reopen this file.');throw error}finally{reopeningFileRef.current.delete(archiveId)}
+  }
+  /** keepView: archiving from Home stays on Home (no jump into the next file). */
+  const closeFile = async (id: string, keepView = false) => {
     rememberActiveDesign()
+    const file=files.find(f=>f.id===id);if(!file)return
+    const nodes=designsByFileRef.current[id]||[],pageIds=[...new Set(nodes.map(n=>n.pageId||DEFAULT_PAGE.id))];if(!pageIds.length)pageIds.push(DEFAULT_PAGE.id)
+    const filePages=pageIds.map((pageId,index)=>pagesRef.current.find(p=>p.id===pageId)||{...DEFAULT_PAGE,id:pageId,name:'Page '+(index+1)})
+    try{setClosedFiles(await saveClosedFile({id:crypto.randomUUID(),file,nodes,pages:filePages,activePageId:filePages.some(p=>p.id===activePageRef.current)?activePageRef.current:filePages[0].id,variables:readVariables(id),closedAt:Date.now()}))}catch{setCopyToast('The tab could not be saved to Recently closed. It has been kept open.');return}
+
     setFiles((current) => {
       const filtered = current.filter((file) => file.id !== id)
       const remaining = filtered.length
@@ -5530,12 +7327,258 @@ export function App() {
         setActiveFileId(fallback.id)
         queueMicrotask(() => applyFileDesign(fallback.id))
       }
-      setView('canvas')
+      if (!keepView) setView('canvas')
       return remaining
     })
   }
 
   const selectedNode = pageNodes.find((node) => node.id === designSelectedId) || null
+  const repositoryFrame = selectedRepositoryFrame(browsers, selected?.id, design, designSelectedIds)
+  const repositoryBaseline = repositoryFrame ? repositoryBaselines.current[repositoryFrame.id] || [] : []
+  const repositorySelectedEdits = repositoryFrame && repositoryDesign === repositoryFrame.id
+    ? designSelectedIds.filter(id => { const node = design.find(item => item.id === id); return !!node?.parentId && node.liveSourceFrame === repositoryFrame.id })
+    : []
+  const baselineById = new Map(repositoryBaseline.map(node => [node.id, node]))
+  const viewportIds = new Set(design.filter(node => node.repositoryViewport).map(node => node.id))
+  const repositoryChanges = repositoryFrame ? design.filter(node => {
+    if (node.liveSourceFrame !== repositoryFrame.id) return false
+    // The frame-sized scroll clip is chrome, not a website edit.
+    if (node.repositoryViewport) return false
+    const before = baselineById.get(node.id)
+    if (!before) return true
+    const clean = (item: DesignNode) => {
+      const { visible, x, y, ...rest } = item
+      const scrolled = !!item.parentId && viewportIds.has(item.parentId)
+      // Scroll offset inside the viewport is UI state, not a website edit.
+      return { ...rest, x: scrolled ? 0 : item.parentId ? x : 0, y: scrolled ? 0 : item.parentId ? y : 0 }
+    }
+    return JSON.stringify(clean(before)) !== JSON.stringify(clean(node))
+  }) : []
+  const toggleRepositoryPage = async () => {
+    if (!repositoryFrame || repositoryBusy) return
+    const id = repositoryFrame.id
+    if (repositoryDesign === id || repositoryFrame.liveRepository?.flowDesign) {
+      if(repositoryFrame.liveRepository?.flowDesign)patchFrame(id,{liveRepository:{...repositoryFrame.liveRepository,flowDesign:false}})
+      // Hide the entire source tree at render time, without mutating its layers.
+      repositoryComparePositions.current.clear(); setRepositoryCompare(false)
+      setDesignSelectedIds([])
+      // Remount Live only after the hole exists — syncing too early detaches under lag.
+      remountRepositoryLive(id, repositoryFrame)
+    } else {
+      // Keep how the live page looks now, before any design edits, for the before/after slider.
+      try { const shot = await window.vanta.screenshotBrowser(repositoryFrame.activeTabId); setRepositoryBefore(current => ({ ...current, [id]: shot.dataUrl })) } catch { /* the slider shows that the original is unavailable */ }
+      // Reuse only when the user has Design edits on a healthy capture. Wrong-sized snapshots
+      // (Emulation/zoom made layers bigger or smaller than Live) always re-snapshot.
+      const existing = designRef.current.filter(node => node.liveSourceFrame === id)
+      const baseline = repositoryBaselines.current[id] || []
+      const baselineMap = new Map(baseline.map(node => [node.id, node]))
+      const vpIds = new Set(existing.filter(node => node.repositoryViewport).map(node => node.id))
+      const hasEdits = existing.some(node => {
+        if (node.repositoryViewport) return false
+        const before = baselineMap.get(node.id)
+        if (!before) return baseline.length > 0
+        const clean = (item: DesignNode) => {
+          const { visible, x, y, ...rest } = item
+          const scrolled = !!item.parentId && vpIds.has(item.parentId)
+          return { ...rest, x: scrolled ? 0 : item.parentId ? x : 0, y: scrolled ? 0 : item.parentId ? y : 0 }
+        }
+        return JSON.stringify(clean(before)) !== JSON.stringify(clean(node))
+      })
+      const wrongSize = repositoryCaptureLooksWrong(designRef.current, id)
+      if (existing.length && repositoryCaptureHasContent(existing, id) && hasEdits && !wrongSize) {
+        const boxId = crypto.randomUUID()
+        const wrappedDesign = wrapRepositoryViewport(designRef.current, repositoryFrame, boxId)
+        const wrappedBaseline = wrapRepositoryViewport(baseline.length ? baseline : existing, repositoryFrame, boxId)
+        const positioned = positionRepositoryDesign(wrappedDesign, repositoryFrame, wrappedBaseline)
+        persistDesign(positioned, {preserveLayout: true, skipComponentSync: true, skipHistory: true})
+        repositoryBaselines.current[id] = positionRepositoryDesign(wrappedBaseline, repositoryFrame, wrappedBaseline)
+        try { localStorage.setItem('scobe:repository-baselines', JSON.stringify(repositoryBaselines.current)) } catch {}
+        repositoryComparePositions.current.clear()
+        const rootId = positioned.find(node => node.liveSourceFrame === id && !node.parentId)?.id
+        setRepositoryDesign(id); setSelectedId(null); setDesignSelectedIds([rootId || existing[0].id]); setTool('pointer')
+      } else {
+        if (existing.length) {
+          persistDesign(designRef.current.filter(node => node.liveSourceFrame !== id), { preserveLayout: true, skipComponentSync: true, skipHistory: true })
+          delete repositoryBaselines.current[id]
+          try { localStorage.setItem('scobe:repository-baselines', JSON.stringify(repositoryBaselines.current)) } catch {}
+        }
+        setRepositoryBusy('Preparing design')
+        try { await window.vanta.snapshotPage(repositoryFrame.activeTabId) }
+        catch(error) { setRepositoryBusy(''); setCopyToast(error instanceof Error ? error.message : 'Could not prepare design') }
+      }
+    }
+  }
+  const toggleRepositoryFullscreen = () => {
+    if (!repositoryFrame) return
+          const canvas = canvasRef.current
+          if (!canvas) return
+          if (repositoryFullscreen.current) {
+            const previous = repositoryFullscreen.current
+            setLeftOpen(previous.left)
+            setRightOpen(previous.right)
+            applyCamera(previous.camera)
+            repositoryFullscreen.current = null
+          } else {
+            repositoryFullscreen.current = { camera: cameraRef.current, left: leftOpen, right: rightOpen }
+            setLeftOpen(false)
+            setRightOpen(false)
+            window.setTimeout(() => {
+              const box = canvasRef.current
+              if (!box) return
+              const zoom = Math.min((box.clientWidth - 48) / repositoryFrame.width, (box.clientHeight - 130) / repositoryFrame.height)
+              applyCamera({ zoom, x: (box.clientWidth - repositoryFrame.width * zoom) / 2 - repositoryFrame.x * zoom, y: 24 - repositoryFrame.y * zoom })
+            }, 250)
+          }
+  }
+  repositoryActionsRef.current = { toggle: () => void toggleRepositoryPage(), fullscreen: toggleRepositoryFullscreen }
+  // "Open in Claude Code / Codex / Cursor": hand this page, its design and its canvas edits to a coding agent.
+  const describeRepositoryEdit = (node: DesignNode): string => {
+    const before = repositoryBaseline.find(item => item.id === node.id)
+    const where = node.sourceSelector ? `\`${node.sourceSelector}\`` : `"${node.name || node.type}"`
+    if (!before) return `${where}: added on the canvas (${node.type}${node.text ? `, text "${node.text.slice(0, 80)}"` : ''})`
+    const color = (item: DesignNode) => { const paint = item.fills?.find(fill => fill.type === 'solid' && fill.visible !== false); return paint?.type === 'solid' ? paint.color : item.fill }
+    const changes: string[] = []
+    const diff = (label: string, a: unknown, b: unknown) => { if (a !== b && (a != null || b != null)) changes.push(`${label} ${a ?? '—'} → ${b ?? '—'}`) }
+    const shader = visibleShaderPaint(node.fills)
+    const beforeShader = visibleShaderPaint(before.fills)
+    if (!repositoryShadersEqual(shader ? serializeRepositoryShader(shader) : null, beforeShader ? serializeRepositoryShader(beforeShader) : null)) {
+      changes.push(shader ? `shader ${shader.shader}` : 'shader removed')
+    } else {
+      diff(node.type === 'text' ? 'color' : 'background', color(before), color(node))
+    }
+    if (node.text !== before.text) changes.push(`text "${(before.text || '').slice(0, 60)}" → "${(node.text || '').slice(0, 60)}"`)
+    diff('font size', before.fontSize, node.fontSize); diff('font weight', before.fontWeight, node.fontWeight)
+    diff('radius', before.radius, node.radius); diff('opacity', before.opacity, node.opacity)
+    if (node.parentId) { diff('width', Math.round(before.width || 0), Math.round(node.width || 0)); diff('height', Math.round(before.height || 0), Math.round(node.height || 0)) }
+    if (node.visible === false && before.visible !== false) changes.push('hidden')
+    return `${where}: ${changes.length ? changes.join(', ') : 'changed (see get_node_info)'}`
+  }
+  const repositoryAgentHandoff = async () => {
+    if (!repositoryFrame) return null
+    const tab = repositoryFrame.tabs.find(item => item.id === repositoryFrame.activeTabId)
+    let path = '/'
+    try { path = new URL(tab?.url || '').pathname || '/' } catch { /* keep / */ }
+    const repoName = repositoryFrame.liveRepository?.name || 'project'
+    const systems = Object.values(readSystemMeta(activeFileIdRef.current || 'default'))
+    const local = systems.map(entry => entry.source).find(source => source && /^[a-z]:[\\/]|^\//i.test(source) && source.replace(/[\\/]+$/, '').split(/[\\/]/).pop() === repoName.split('/').pop())
+    const designRoot = designRef.current.find(node => node.liveSourceFrame === repositoryFrame.id && !node.parentId)
+    const { url: mcpUrl } = await window.vanta.getMcpStatus()
+    return {
+      local,
+      handoff: {
+        repo: repoName,
+        folder: local,
+        productName: repoName,
+        frame: { browserId: repositoryFrame.activeTabId, title: tab?.title || path, url: tab?.url || '', path, width: repositoryFrame.width, height: repositoryFrame.height },
+        designNodeId: designRoot?.id,
+        edits: repositoryChanges.map(describeRepositoryEdit),
+        mcpUrl
+      }
+    }
+  }
+  const openRepositoryInAgent = async (target: AgentTarget) => {
+    if (!repositoryFrame) return
+    try {
+      const packed = await repositoryAgentHandoff()
+      if (!packed) return
+      const result = await window.vanta.openInAgent(target, buildAgentPrompt(packed.handoff), packed.local)
+      setCopyToast(result.message)
+    } catch (error) { setCopyToast(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : 'Could not open the coding agent.') }
+  }
+  const openExpandFlowInAgent = async (target: AgentTarget) => {
+    if (!repositoryFrame) return
+    try {
+      const packed = await repositoryAgentHandoff()
+      if (!packed) return
+      const result = await window.vanta.openInAgent(target, buildExpandFlowPrompt(packed.handoff), packed.local)
+      setCopyToast(result.message)
+    } catch (error) { setCopyToast(error instanceof Error ? error.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : 'Could not open Expand flow.') }
+  }
+  const buildRepositoryPage = async () => {
+    if (!repositoryFrame || repositoryBusy) return
+    setRepositoryBusy('Building')
+    try {
+      const byId = new Map(design.map(node => [node.id, node]))
+      const resolveSelector = (node: DesignNode) => {
+        if (node.sourceSelector) return node.sourceSelector
+        let current = node.parentId ? byId.get(node.parentId) : undefined
+        const seen = new Set<string>()
+        while (current && !seen.has(current.id)) {
+          seen.add(current.id)
+          if (current.sourceSelector) return current.sourceSelector
+          current = current.parentId ? byId.get(current.parentId) : undefined
+        }
+        return undefined
+      }
+      const mapped = repositoryChanges.filter(node => resolveSelector(node))
+      const unmapped = repositoryChanges.filter(node => !resolveSelector(node))
+      const patches = mapped.map(node => {
+        const before = repositoryBaseline.find(item => item.id === node.id)
+        const css: Record<string,string> = {}
+        const fill = node.fills?.find(paint => paint.type === 'solid' && paint.visible !== false)
+        const beforeFill = before?.fills?.find(paint => paint.type === 'solid' && paint.visible !== false)
+        const shader = visibleShaderPaint(node.fills)
+        const beforeShader = visibleShaderPaint(before?.fills)
+        const color = fill?.type === 'solid' ? fill.color : node.fill
+        const oldColor = beforeFill?.type === 'solid' ? beforeFill.color : before?.fill
+        // Solid colors still write CSS; shader fills are applied by the Paper runtime (not background-color).
+        if (shader && node.type !== 'text') css['background-color'] = 'transparent'
+        else if (!shader && color && color !== oldColor) css[node.type === 'text' ? 'color' : 'background-color'] = color
+        if (node.opacity !== before?.opacity) css.opacity = String(node.opacity ?? 1)
+        if (node.radius !== before?.radius) css['border-radius'] = (node.radius || 0) + 'px'
+        if (before && node.width !== before.width) css.width = node.width + 'px'
+        if (before && node.height !== before.height) css.height = node.height + 'px'
+        if (before && node.parentId && (node.x !== before.x || node.y !== before.y)) css.translate = (node.x - (node.sourcePosition?.x ?? before.x)) + 'px ' + (node.y - (node.sourcePosition?.y ?? before.y)) + 'px'
+        if (node.fontSize && node.fontSize !== before?.fontSize) css['font-size'] = node.fontSize + 'px'
+        if (node.fontFamily && node.fontFamily !== before?.fontFamily) css['font-family'] = node.fontFamily
+        if (node.fontWeight && node.fontWeight !== before?.fontWeight) css['font-weight'] = String(node.fontWeight)
+        if (before && node.rotation !== before.rotation) css.rotate = (node.rotation || 0) + 'deg'
+        if (before && node.strokeWidth !== before.strokeWidth) { css['border-width'] = (node.strokeWidth || 0) + 'px'; css['border-style'] = 'solid' }
+        if (node.stroke && node.stroke !== before?.stroke) css['border-color'] = node.stroke
+        if (node.textAlign && node.textAlign !== before?.textAlign) css['text-align'] = node.textAlign
+        if (node.clipsContent !== before?.clipsContent) css.overflow = node.clipsContent ? 'hidden' : 'visible'
+        if (node.layout && JSON.stringify(node.layout) !== JSON.stringify(before?.layout)) {
+          const layout = node.layout
+          if (layout.mode !== 'none') { css.display = 'flex'; css['flex-direction'] = layout.mode === 'horizontal' ? 'row' : 'column' }
+          if (typeof layout.gap === 'number') css.gap = layout.gap + 'px'
+          if (layout.gap === 'auto') css['justify-content'] = 'space-between'
+          if (layout.alignItems) css['align-items'] = layout.alignItems === 'start' ? 'flex-start' : layout.alignItems === 'end' ? 'flex-end' : layout.alignItems
+          if (layout.justifyContent) css['justify-content'] = layout.justifyContent === 'start' ? 'flex-start' : layout.justifyContent === 'end' ? 'flex-end' : layout.justifyContent
+          css['flex-wrap'] = layout.wrap ? 'wrap' : 'nowrap'
+          const pad = layout.padding
+          if (typeof pad === 'number') css.padding = pad + 'px'
+          else if (pad) css.padding = [pad.t,pad.r,pad.b,pad.l].map(value => value + 'px').join(' ')
+        }
+        const shaderChanged = !repositoryShadersEqual(
+          shader ? serializeRepositoryShader(shader) : null,
+          beforeShader ? serializeRepositoryShader(beforeShader) : null
+        )
+        return {
+          selector: resolveSelector(node)!,
+          pathname: node.sourcePathname,
+          css,
+          text: node.type === 'text' && node.text !== before?.text ? node.text : undefined,
+          ...(shaderChanged
+            ? { shader: shader ? serializeRepositoryShader(shader) : null }
+            : {})
+        }
+      }).filter(patch => Object.keys(patch.css).length > 0 || patch.text !== undefined || 'shader' in patch)
+      if (!patches.length) {
+        if (unmapped.length && !mapped.length) {
+          throw new Error('Those edits aren’t tied to page elements, so they can’t be written to the repo. They stay on the canvas. Use Expand flow or Open in agent to continue from this design.')
+        }
+        if (mapped.length && !patches.length) {
+          throw new Error('Those edits don’t change styles Build can write yet (try color, shader, type, radius, or text).')
+        }
+        throw new Error('Nothing to build yet.')
+      }
+      await window.vanta.applyRepositoryDesign(repositoryFrame.id, patches)
+      repositoryBaselines.current[repositoryFrame.id] = structuredClone(designRef.current.filter(node => node.liveSourceFrame === repositoryFrame.id))
+      try { localStorage.setItem('scobe:repository-baselines', JSON.stringify(repositoryBaselines.current)) } catch {}
+      window.dispatchEvent(new Event('scobe:repository-built'))
+    } catch(error) { setCopyToast(error instanceof Error ? error.message : 'Build failed') }
+    finally { setRepositoryBusy('') }
+  }
   const selectedInk =
     designSelectedIds.length === 1 && selectedNode && hasWorldPoints(selectedNode) && selectedNode.pathTool !== 'pen' && !draft
       ? selectedNode
@@ -5651,6 +7694,11 @@ export function App() {
           onInspect: () => setBrowserMeasureInspect((value) => !value),
           onXray: () => setBrowserMeasureXray((value) => !value)
         },
+        styleGuide: {
+          busy: styleGuideBusy === selected.id,
+          disabled: !(selectedTab?.url && selectedTab.url !== 'about:blank'),
+          onBuild: () => void buildStyleGuideFor(selected.id)
+        },
         snapshot: {
           active: snapshotBrowserId === selected.id,
           onToggle: () => {
@@ -5675,8 +7723,10 @@ export function App() {
             setDesignSelectedIds([])
             setInspectOn(false)
             setBrowserMeasureId(null)
-            setSnapshotBrowserId(selected.id)
-            void window.vanta.snapshotPage(tabId).catch(() => setSnapshotBrowserId(null))
+            // Whole page: no picking. The result arrives through onSnapshot like a click snapshot.
+            setSnapshotBrowserId(null)
+            setCopyToast('Snapshotting page…')
+            void window.vanta.snapshotPage(tabId).catch((error) => setCopyToast(error instanceof Error ? error.message : 'Snapshot failed'))
           }
         },
         dock: selectedTab
@@ -5688,10 +7738,126 @@ export function App() {
       }
     : null
 
+  const toolbarShaders = useMemo(() => [
+                ...new Set(
+                  design.flatMap((node) =>
+                    getNodePaints(node)
+                      .filter((paint): paint is Extract<typeof paint, { type: 'shader' }> => paint.type === 'shader')
+                      .map((paint) => paint.shader)
+                  )
+                )
+              ], [design])
+  const canvasToolbar = (
+    <CanvasToolbar
+              onUndo={undoDesign} onRedo={redoDesign}
+              canUndo={designUndoPastRef.current.length > 0 && !isDesignGenerationBusy()}
+              canRedo={designUndoFutureRef.current.length > 0 && !isDesignGenerationBusy()}
+              tool={tool}
+              shape={shapeKind}
+              mode={switchMode}
+              strokeColor={tool === 'pen' || tool === 'pencil' || tool === 'brush' ? instrumentColors[tool] : selectedInk?.stroke || strokeColor}
+              strokeWeight={selectedInk?.strokeWidth || (tool === 'brush' ? brushWeight : tool === 'pen' ? penWeight : pencilWeight)}
+              brushStyle={selectedInk?.brushStyle || (tool === 'brush' ? brushStyle : pencilStyle)}
+              composerValue={chatInput}
+              composerBusy={agentBusy}
+              onChromeChange={syncLayout}
+              onTool={chooseTool}
+              onShape={(next) => {
+                setShapeKind(next)
+                chooseTool('shape')
+              }}
+              onMode={chooseMode}
+              drawingPaint={tool === 'pen' || tool === 'pencil' || tool === 'brush' ? instrumentPaints[tool] : undefined}
+              onDrawingPaint={(paint) => {
+                const active = toolRef.current
+                if (active !== 'pen' && active !== 'pencil' && active !== 'brush') return
+                setInstrumentPaints(previous => ({ ...previous, [active]: paint }))
+                const color = paint.type === 'solid' ? paint.color : paint.type === 'gradient' ? paint.stops[0]?.color : undefined
+                if (color) { setStrokeColor(color); setInstrumentColors(previous => ({ ...previous, [active]: color })) }
+                patchSelectedInk({ strokePaint: paint, ...(color ? { stroke: color } : {}) })
+              }}
+              instrumentColors={instrumentColors}
+              onStrokeColor={(color) => {
+                const active = toolRef.current
+                if (active === 'pen' || active === 'pencil' || active === 'brush') setInstrumentColors(previous => ({ ...previous, [active]: color }))
+                setStrokeColor(color)
+                patchSelectedInk({ stroke: color })
+              }}
+              onStrokeWeight={(weight) => {
+                if (tool === 'brush') setBrushWeight(weight)
+                else if (tool === 'pen') setPenWeight(weight)
+                else setPencilWeight(weight)
+                patchSelectedInk({ strokeWidth: weight })
+              }}
+              onBrushStyle={(style) => {
+                if (tool === 'brush') setBrushStyle(style)
+                else setPencilStyle(style)
+                patchSelectedInk({ brushStyle: style })
+              }}
+              onComposerChange={setChatInput}
+              onComposerSend={() => void sendChat()}
+              onSuggestion={(text) => setChatInput(text)}
+              forceComposerCollapsed={rail === 'chat' && chatPane === 'history'}
+              showComposer={createSvgOpen || quickEditsComposer}
+              jevComposer={jevComposer}
+              composerExtra={createSvgPanel}
+              createSvgActive={createSvgOpen}
+              onCreateSvg={() => {
+                if (createSvgOpen) {
+                  exitCreateSvg()
+                  return
+                }
+                setCreateSvgOpen(true)
+                // Paper-style: leave the field empty — ghost suggestions animate in the panel.
+                if (!createSvgBusy) setCreateSvgPrompt('')
+                setChatPoppedOut(false)
+              }}
+              inFileShaders={toolbarShaders}
+              onSelectShader={(kind: ShaderKind) => {
+                exitCreateSvg()
+                const paint = defaultShader(kind)
+                const legacy = legacyFromPaints([paint])
+                const label = SHADER_OPTIONS.find((opt) => opt.id === kind)?.label || 'Shader'
+                const canvas = canvasRef.current
+                const cam = cameraRef.current
+                const center = canvas
+                  ? screenToWorld(cam, canvas.clientWidth / 2, canvas.clientHeight / 2)
+                  : { x: 120, y: 120 }
+                const width = 800
+                const height = 600
+                const id = crypto.randomUUID()
+                const sameName = designRef.current.filter(
+                  (node) =>
+                    (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null) &&
+                    (node.name === label || node.name?.startsWith(`${label} -`))
+                ).length
+                const node: DesignNode = {
+                  id,
+                  type: 'rect',
+                  x: Math.round(center.x - width / 2),
+                  y: Math.round(center.y - height / 2),
+                  width,
+                  height,
+                  name: `${label} - ${sameName + 1}`,
+                  pageId: activePageRef.current,
+                  fills: [paint],
+                  fill: legacy.fill,
+                  fillOpacity: legacy.fillOpacity,
+                  radius: 16
+                }
+                persistDesign([...designRef.current, node])
+                setDesignSelectedIds([id])
+                setSelectedId(null)
+              }}
+            />
+  )
+
   return (
-    <div className="app" data-theme={theme}>
+    <div className={`app has-file-strip${view === 'home' ? ' is-home-view' : ''}`} data-theme={theme}>
       <FileTabs
         files={files}
+        closedFiles={closedFiles}
+        onReopen={reopenClosedFile}
         activeId={view === 'home' || view === 'new-tab' ? '' : activeFileId}
         newTabActive={view === 'new-tab'}
         onHome={() => {
@@ -5711,12 +7877,34 @@ export function App() {
         }}
         onRename={(id, name) => setFiles((current) => current.map((file) => (file.id === id ? { ...file, name } : file)))}
       />
-      <div className={`workspace${codingFullscreen ? ' is-agent-full' : ''}`}>
+      <CloudAccount headless />
+      {workspaceSearch && <WorkspaceSearch initialCategory={workspaceSearch} fileId={activeFileId || 'default'}
+        files={files} nodes={design} pages={pages} history={canvasHistory} theme={theme}
+        onClose={() => setWorkspaceSearch(null)} onOpenFile={openFile}
+        onSelectLayer={id => {
+          const node = designRef.current.find(node => node.id === id)
+          if (!node) return
+          if (node.pageId && node.pageId !== activePageRef.current) persistPages(pagesRef.current, node.pageId)
+          designSelectedRef.current = [id]
+          setDesignSelectedIds([id])
+          setSelectedId(null)
+          setView('canvas')
+          setRail('file')
+          setLeftOpen(true)
+          requestAnimationFrame(() => window.dispatchEvent(new CustomEvent('scobe:canvas-view-action', { detail: { kind: 'selection' } })))
+        }}
+        onOpenSystem={() => { setRail('design-system'); setLeftOpen(true); setView('canvas') }}
+        onRestore={restoreCanvasVersion} />}
+      {view === 'canvas' && repositoryBuildStatus && <div className="repository-build-status" role="status" title={repositoryBuildStatus}>{repositoryBuildStatus}<button type="button" aria-label="Dismiss import status" onClick={() => setRepositoryBuildStatus('')}>×</button></div>}
+      <div className={`workspace${codingFullscreen ? ' is-agent-full' : ''}${view === 'canvas' && !codingFullscreen && rail !== 'coding-agents' && !(rail === 'tabs' && dockedTab) && rail !== 'variables' ? ' is-inset-canvas' : ''}`}>
         {view === 'canvas' && (
         <LeftSidebar
+          onHoverLayer={setSidebarHoverId}
           tab={rail}
           onTab={(next) => {
+            if (next === 'search') { setWorkspaceSearch('All'); return }
             setRail(next)
+            if (next === 'tabs') setLeftOpen(true)
             setLayerMenu(null)
             setContextMenu(null)
             setView('canvas')
@@ -5735,12 +7923,12 @@ export function App() {
               }
             }
             if (next === 'chat') {
-              onCanvasRef.current = false
+              onCanvasRef.current = true
               syncLayout()
               clearAgentFsToolbarTimer()
               agentFsPending.current = null
               setToolbarHiddenForAgentFs(false)
-              setSwitchMode('chat')
+              setChatPoppedOut(false)
               setLeftOpen(true)
             } else if (rail === 'chat') {
               setSwitchMode((current) => (current === 'chat' ? 'design' : current))
@@ -5797,13 +7985,24 @@ export function App() {
             closeBrowserTab(windowId, tabId)
           }}
           chats={chats.map((chat) => ({
+            pinned: chat.pinned,
             id: chat.id,
             title: chat.title,
             prompt: chat.messages.find((message) => message.role === 'user')?.text || ''
           }))}
           activeChatId={resolvedChatId}
           onSelectChat={selectChat}
+          onTogglePinChat={id => setChats(current => current.map(chat => chat.id === id ? { ...chat, pinned: !chat.pinned } : chat))}
+          onMoveChat={(sourceId, targetId, after, pinned) => setChats(current => moveChat(current, sourceId, targetId, after, pinned))}
           onNewChat={newChat}
+          chatContent={<SidebarChat chats={chats} activeId={resolvedChatId} busy={agentBusy} input={chatInput}
+            onInput={setChatInput} onSend={() => void sendChat()} onNew={newChat} onSelect={selectChat}
+            composer={jevComposer} thread={jevThread} />}
+          chatPane={chatPane}
+          onChatPane={setChatPane}
+          onSearchLayers={() => setWorkspaceSearch('Layers')}
+          canvasHistory={canvasHistory}
+          onRestoreHistory={restoreCanvasVersion}
           pages={pages}
           activePageId={activePageId}
           pageQuery={pageQuery}
@@ -5814,7 +8013,120 @@ export function App() {
             persistPages([...pages, page], page.id)
           }}
           onRenamePage={(id, name) => persistPages(pages.map((page) => (page.id === id ? { ...page, name } : page)))}
+          onPageAction={(ids, action) => {
+            const chosen = new Set(ids)
+            if (action === 'copy-link') {
+              void navigator.clipboard.writeText(`vanta://file/${activeFileIdRef.current || 'default'}?page=${ids[0]}`).then(() => flashCopyToast('Copied link to page'), () => flashCopyToast('Could not copy the link'))
+              return
+            }
+            if (action === 'delete') {
+              const left = pages.filter(page => !chosen.has(page.id))
+              if (!left.length) { flashCopyToast('A file needs at least one page'); return }
+              persistDesign(designRef.current.filter(node => !chosen.has(node.pageId || DEFAULT_PAGE.id)), { historyLabel: ids.length > 1 ? 'Deleted pages' : 'Deleted page' })
+              persistPages(left, chosen.has(activePageRef.current) ? left[0].id : activePageRef.current)
+              return
+            }
+            if (action === 'duplicate') {
+              // Each page is copied right after itself, layers and all (new ids, same nesting).
+              let nextPages = [...pages]
+              const added: DesignNode[] = []
+              let lastCopy = ''
+              for (const page of pages.filter(item => chosen.has(item.id))) {
+                const copy = { ...page, id: crypto.randomUUID(), name: `${page.name} copy` }
+                nextPages.splice(nextPages.findIndex(item => item.id === page.id) + 1, 0, copy)
+                lastCopy = copy.id
+                const nodes = designRef.current.filter(node => (node.pageId || DEFAULT_PAGE.id) === page.id)
+                const ids = new Map(nodes.map(node => [node.id, crypto.randomUUID()]))
+                for (const node of nodes) added.push({ ...structuredClone(node), id: ids.get(node.id)!, pageId: copy.id, parentId: node.parentId ? ids.get(node.parentId) ?? node.parentId : undefined })
+              }
+              if (added.length) persistDesign([...designRef.current, ...added], { historyLabel: ids.length > 1 ? 'Duplicated pages' : 'Duplicated page' })
+              persistPages(nextPages, lastCopy || activePageRef.current)
+              return
+            }
+            // Move: the chosen pages keep their order among themselves.
+            const moving = pages.filter(page => chosen.has(page.id)), rest = pages.filter(page => !chosen.has(page.id))
+            if (action === 'top') { persistPages([...moving, ...rest]); return }
+            if (action === 'bottom') { persistPages([...rest, ...moving]); return }
+            const next = [...pages]
+            const order = action === 'up' ? next.map((_, index) => index) : next.map((_, index) => next.length - 1 - index)
+            for (const index of order) {
+              const target = action === 'up' ? index - 1 : index + 1
+              if (!chosen.has(next[index].id) || target < 0 || target >= next.length || chosen.has(next[target].id)) continue
+              ;[next[index], next[target]] = [next[target], next[index]]
+            }
+            persistPages(next)
+          }}
           layers={layers}
+          variableFileId={activeFileId || 'default'}
+          hasCanvasSelection={designSelectedIds.length > 0}
+          onApplyDesignStyle={(style) => {
+            const selected = new Set(designSelectedRef.current)
+            const patch = style.kind === 'text' ? textStylePatch(style) : null
+            let applied = false
+            const next = designRef.current.map(node => {
+              if (!selected.has(node.id)) return node
+              if (patch && node.type === 'text') {
+                applied = true
+                const variableBindings = { ...node.variableBindings }
+                for (const field of Object.keys(patch)) delete variableBindings[field]
+                delete variableBindings.paragraphSpacing
+                return remeasureText({ ...node, textDecoration: 'none', paragraphSpacing: 0, ...patch, variableBindings })
+              }
+              if (style.kind === 'layout-guide' && node.type === 'frame') {
+                applied = true
+                return { ...node, ...layoutGuideStylePatch(style) }
+              }
+              if (isEffectStyle(style)) {
+                applied = true
+                return { ...node, ...effectStylePatch(style) }
+              }
+              return node
+            })
+            if (!applied) {
+              setCopyToast('Select a compatible layer to apply this style.')
+              return
+            }
+            persistDesign(next, { historyLabel: `Applied ${style.name}` })
+            if (patch?.fontFamily) {
+              void ensureGoogleFontLoaded(patch.fontFamily, patch.fontWeight || 400, patch.fontStyle === 'italic')
+            }
+          }}
+          onApplyVariableMode={(collectionId,modeId)=>{
+            const ids=new Set(designSelectedRef.current)
+            if(!ids.size){setCopyToast('Select a layer on the canvas first.');return}
+            const next=designRef.current.map(node=>ids.has(node.id)?{...node,variableModes:{...node.variableModes,[collectionId]:modeId}}:node)
+            persistDesign(applyVariableBindings(next,readVariables(activeFileIdRef.current||'default')))
+          }}
+          onApplyVariable={(id,field)=>{
+            if(!field)return
+            const ids=new Set(designSelectedRef.current)
+            if(!ids.size){setCopyToast('Select a layer on the canvas first.');return}
+            const state=readVariables(activeFileIdRef.current||'default'),variable=state.variables.find(v=>v.id===id)
+            const applicable=designRef.current.filter(node=>ids.has(node.id)&&(!id||variable&&canBindVariable(variable,field,node)))
+            if(!applicable.length){setCopyToast('This variable is not compatible with the selected layer and property.');return}
+            const targets=new Set(applicable.map(node=>node.id))
+            const next=designRef.current.map(node=>{if(!targets.has(node.id))return node;const bindings={...node.variableBindings};if(id)bindings[field]=id;else delete bindings[field];return{...node,variableBindings:bindings}})
+            persistDesign(applyVariableBindings(next,readVariables(activeFileIdRef.current||'default')).map(node=>node.type==='text'?remeasureText(node):node))
+          }}
+          componentNodes={design}
+          onOpenRepository={async repo => {
+            const canvas = canvasRef.current
+            const center = screenToWorld(cameraRef.current, (canvas?.clientWidth || 1280) / 2, (canvas?.clientHeight || 800) / 2)
+            const frame = await window.vanta.openRepositoryFrame(repo, { x: Math.round(center.x - 640), y: Math.round(center.y - 400) })
+            if (!frame) return
+            setSelectedId(frame.id)
+            setSelectedBrowserIds([frame.id])
+            setDesignSelectedIds([])
+          }}
+          onInsertComponent={(componentId,sourceFile) => {
+            const canvas=canvasRef.current
+            const point=canvas?screenToWorld(cameraRef.current,canvas.clientWidth/2,canvas.clientHeight/2):{x:100,y:100}
+            if(sourceFile)writeVariables(activeFileIdRef.current||'default',mergeLibraryVariables(readVariables(activeFileIdRef.current||'default'),sourceFile))
+            const main=(sourceFile?.nodes||designRef.current).find(node=>node.componentDefinition?.id===componentId)
+            const placed=sourceFile?insertLibraryInstance(designRef.current,sourceFile,componentId,{x:point.x-(main?.width||0)/2,y:point.y-(main?.height||0)/2},activePageRef.current):insertComponentInstance(designRef.current,componentId,{x:point.x-(main?.width||0)/2,y:point.y-(main?.height||0)/2},activePageRef.current)
+            // Assets drop in as ordinary elements: no link back to a main component to keep in sync.
+            if(placed){const plain=placed.nodes.map(node=>{if(node.componentInstance?.rootId!==placed.instanceId)return node;const{componentInstance:_link,componentPropertyValues:_values,...rest}=node;return rest});persistDesign(plain);designSelectedRef.current=[placed.instanceId];setDesignSelectedIds([placed.instanceId]);setRightOpen(true)}
+          }}
           onSelectLayer={(id, kind) => {
             if (kind === 'browser') {
               setDesignSelectedIds([])
@@ -5828,6 +8140,9 @@ export function App() {
               return
             }
             setActiveCommentId(null)
+            const target = designRef.current.find(node=>node.id===id)
+            if (target?.pageId === LIBRARY_PAGE_ID) return
+            if (target && (target.pageId || DEFAULT_PAGE.id) !== activePageRef.current) setActivePageId(target.pageId || DEFAULT_PAGE.id)
             clearBrowserSelection()
             setDesignSelectedIds([id])
           }}
@@ -5844,6 +8159,7 @@ export function App() {
           }}
           onToggleLayerVisible={toggleLayerVisible}
           onToggleLayerLock={toggleLayerLock}
+          onMoveLayers={moveLayersInPanel}
           onCollapseLayersToken={collapseLayersToken}
           panelOpen={leftOpen}
           panelWidth={leftWidth}
@@ -5926,13 +8242,44 @@ export function App() {
         {view === 'home' ? (
           <HomeScreen
             files={files}
-            onOpen={openFile}
-            onNew={() => addFile()}
-            onCreateFromPrompt={(prompt) => {
-              const title = prompt.split(/[.!?]/)[0]?.trim() || 'Untitled'
-              addFile(title)
-              setChatInput(prompt)
+            onFileAction={(id, action, value) => {
+              const file = files.find(item => item.id === id)
+              if (!file) return
+              if (action === 'Open' || action === 'Open in new tab') { openFile(id); return }
+              if (action === 'Copy link') { void navigator.clipboard.writeText(`vanta://file/${id}`).then(() => flashCopyToast('Copied file link'), () => flashCopyToast('Could not copy file link')); return }
+              if (action === 'Rename') { setFiles(current => current.map(item => item.id === id ? {...item,name:value || item.name} : item)); return }
+              if (action === 'Move to…') { setFiles(current => current.map(item => item.id === id ? {...item,folder:value} : item)); return }
+              if (action === 'Duplicate') {
+                rememberActiveDesign()
+                const copyId = crypto.randomUUID()
+                designsByFileRef.current[copyId] = structuredClone(designsByFileRef.current[id] || [])
+                writeVariables(copyId, structuredClone(readVariables(id)))
+                setFiles(current => [...current,{...file,id:copyId,name:`${file.name} (copy)`,editedAt:Date.now()}])
+                return
+              }
+              if (action === 'Archive') { void closeFile(id, true); return }
+              // Download: the whole file (layers, pages, variables, styles) as a .scobe.json you can keep or share.
+              // Export tokens: just the file's variables and styles.
+              if (action === 'Download' || action === 'Export tokens') {
+                const nodes = id === activeFileIdRef.current ? designRef.current : designsByFileRef.current[id] || []
+                const payload = action === 'Download'
+                  ? { scobe: 1, name: file.name, exportedAt: new Date().toISOString(), nodes, variables: readVariables(id), styles: readFileStyles(id) }
+                  : { name: file.name, variables: readVariables(id), styles: readFileStyles(id) }
+                const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }))
+                const link = document.createElement('a')
+                link.href = url
+                link.download = `${file.name.replace(/[^a-z0-9 _-]/gi, '').trim() || 'Untitled'}${action === 'Download' ? '.scobe.json' : ' tokens.json'}`
+                link.click()
+                window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+                flashCopyToast(action === 'Download' ? 'Downloaded ' + file.name : 'Exported design tokens')
+                return
+              }
             }}
+            onOpen={openFile}
+            onNew={(folder) => addFile(undefined, folder)}
+            closedFiles={closedFiles}
+            onDeleteClosed={ids => { void deleteClosedFiles(ids).then(setClosedFiles) }}
+            onReopen={reopenClosedFile}
             theme={theme}
             onToggleTheme={() => setTheme((current) => (current === 'dark' ? 'light' : 'dark'))}
           />
@@ -5942,6 +8289,14 @@ export function App() {
             theme={theme}
             onNewFile={() => addFile()}
             onBrowse={() => setView('home')}
+            onToggleTheme={() => setTheme(current => current === 'dark' ? 'light' : 'dark')}
+            onOpenRailTab={(next) => {
+              if (next === 'search') { setWorkspaceSearch('All'); return }
+              if (!activeFile) return
+              openFile(activeFile.id)
+              setRail(next)
+              setLeftOpen(true)
+            }}
             onOpen={openFile}
           />
         ) : (
@@ -5949,9 +8304,9 @@ export function App() {
             {/* Keep canvas mounted while in chat — remounting DesignLayer freezes the switch. */}
             <div
               className="workspace-page"
-              hidden={rail === 'chat'}
-              aria-hidden={rail === 'chat'}
-              style={rail === 'chat' ? { display: 'none' } : undefined}
+              hidden={rail === 'variables'}
+              aria-hidden={rail === 'variables'}
+              style={rail === 'variables' ? { display: 'none' } : undefined}
             >
           <div
             ref={canvasRef}
@@ -5962,13 +8317,21 @@ export function App() {
               backgroundImage: theme === 'dark' ? 'repeating-conic-gradient(#303030 0% 25%, transparent 0% 50%)' : 'repeating-conic-gradient(#ededed 0% 25%, transparent 0% 50%)',
               backgroundSize: '12px 12px'
             } : { background: canvasFill }}
-            onContextMenu={(event) => {
+            onContextMenuCapture={(event) => {
               if (view !== 'canvas') return
               const target = event.target as HTMLElement
               if (target.closest('.canvas-toolbar-stack, .canvas-toolbar, .draw-stroke-bar, .ctx-menu')) return
               openContextMenu(event, worldFromEvent(event))
             }}
             onPointerDownCapture={(event) => {
+              if (jev.picking && event.button === 0 && !(event.target as HTMLElement).closest('.canvas-toolbar-stack, [data-chrome-overlay]')) {
+                const point = worldFromEvent(event)
+                const nodes = designRef.current.filter(node => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null))
+                jev.notePointer(pickDeepAtPoint(point, nodes)?.id || null)
+                event.preventDefault()
+                event.stopPropagation()
+                return
+              }
               // Clicking the canvas takes focus out of the composer / inspector fields so
               // arrow keys, Tab, Enter and Delete act on the selection (Paper).
               const active = document.activeElement
@@ -6014,7 +8377,7 @@ export function App() {
               }
               const page = designRef.current.filter(
                 (node) =>
-                  (node.pageId || DEFAULT_PAGE.id) === activePageRef.current &&
+                  (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null) &&
                   node.type !== 'comment'
               )
               const anchor = findMeasureAnchorAt(point, page, threshold)
@@ -6136,7 +8499,7 @@ export function App() {
                 const point = worldFromEvent(event)
                 const page = designRef.current.filter(
                   (node) =>
-                    (node.pageId || DEFAULT_PAGE.id) === activePageRef.current &&
+                    (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null) &&
                     node.type !== 'comment'
                 )
                 const threshold = 10 / Math.max(0.0001, cameraRef.current.zoom)
@@ -6161,7 +8524,7 @@ export function App() {
                   const point = worldFromEvent(event)
                   const candidates = designRef.current.filter(
                     (node) =>
-                      (node.pageId || DEFAULT_PAGE.id) === activePageRef.current &&
+                      (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null) &&
                       (node.type !== 'comment' || !node.resolved)
                   )
                   const threshold = 10 / Math.max(0.0001, cameraRef.current.zoom)
@@ -6229,7 +8592,7 @@ export function App() {
               if (toolRef.current === 'text' || toolRef.current === 'text-on-path') {
                 const hit = findTextPathTarget(
                   point,
-                  designRef.current.filter((node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current)
+                  designRef.current.filter((node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null))
                 )
                 setPathHoverId(hit?.id || null)
               } else if (pathHoverId) {
@@ -6241,7 +8604,7 @@ export function App() {
                 !pan.current
               ) {
                 const pageNodes = designRef.current.filter(
-                  (node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current
+                  (node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null)
                 )
                 const deep = pickDeepAtPoint(point, pageNodes)
                 if (jev.picking) jev.notePointer(deep?.id || null)
@@ -6350,7 +8713,7 @@ export function App() {
                 const point = worldFromEvent(event)
                 const page = designRef.current.filter(
                   (node) =>
-                    (node.pageId || DEFAULT_PAGE.id) === activePageRef.current &&
+                    (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null) &&
                     node.type !== 'comment'
                 )
                 const threshold = 10 / Math.max(0.0001, cameraRef.current.zoom)
@@ -6404,14 +8767,9 @@ export function App() {
                   setDesignSelectedIds(next)
                   selectBrowsers(nextBrowsers)
                 } else if (jev.picking && jev.pointerId) {
-                  // Click selects the pointed component for Jev (Shift adds / toggles).
-                  if (!jev.locked) jev.toggleLock()
+                  // Pointer targeting always replaces the previous selection.
                   const id = jev.pointerId
-                  const next = start.shift
-                    ? designSelectedRef.current.includes(id)
-                      ? designSelectedRef.current.filter((item) => item !== id)
-                      : [...designSelectedRef.current, id]
-                    : [id]
+                  const next = [id]
                   designSelectedRef.current = next
                   setDesignSelectedIds(next)
                   selectBrowsers([])
@@ -6419,7 +8777,7 @@ export function App() {
                   // Ctrl/Cmd click (no drag): deep-select the topmost node under the cursor.
                   const point = screenToWorld(cameraRef.current, x, y)
                   const pageNodes = designRef.current.filter(
-                    (node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current
+                    (node) => (node.pageId || DEFAULT_PAGE.id) === activePageRef.current && repositoryNodeIsShown(node, repositoryDesignRef.current, repositoryCompare ? selectedRef.current : null)
                   )
                   const hit = pickDeepAtPoint(point, pageNodes)
                   const next = hit
@@ -6445,6 +8803,8 @@ export function App() {
               if (!space.current) await window.vanta.setClickThrough(false)
             }}
           >
+            <CanvasRulers camera={camera} fileId={activeFileId||'default'} pageId={activePageId}/>
+            {rightOpen&&<VoiceNote enabled={quickEditsEnabled} active={jev.voice.active} level={jev.voice.level} state={jev.voice.state} error={jev.voice.error} onToggle={toggleQuickEdits} showComposer={quickEditsComposer} onShowComposer={show=>{setQuickEditsComposer(show);localStorage.setItem('scobe:quick-edits-composer',String(show))}}/>}
             {status.state === 'error' && <div className="empty error">{status.message}</div>}
             {jev.picking ? (
               <div className="jev-point-hud" data-chrome-overlay="">
@@ -6479,8 +8839,12 @@ export function App() {
               }
             >
               <DesignLayer
-                nodes={pageNodes.filter((node) => node.type !== 'comment' || !node.resolved || commentsShowResolved)}
-                selectedIds={designSelectedIds}
+                nodes={canvasNodes}
+                selectedIds={
+                  activeCommentId && !designSelectedIds.includes(activeCommentId)
+                    ? [...designSelectedIds, activeCommentId]
+                    : designSelectedIds
+                }
                 peerSelectedCount={selectedBrowserIds.length}
                 tool={tool}
                 draft={draft && (draft.pageId || DEFAULT_PAGE.id) === activePageId ? draft : null}
@@ -6565,7 +8929,7 @@ export function App() {
                   designSelectedRef.current = nextIds
                   setDesignSelectedIds(nextIds)
                 }}
-                deepHoverId={jev.picking && jev.pointerId ? jev.pointerId : deepHoverId}
+                deepHoverId={sidebarHoverId || (jev.picking && jev.pointerId ? jev.pointerId : deepHoverId)}
                 deepSelect={deepSelectHeld}
                 onClickRelease={() => {
                   ghostDragRef.current = null
@@ -7086,10 +9450,22 @@ export function App() {
                   activeLineId={measureActiveLineId}
                 />
               )}
-              {browsers.map((frame) => (
+              {repositoryCompare && repositoryDesign && (() => {
+                const frame = browsers.find(item => item.id === repositoryDesign)
+                const root = design.find(node => node.liveSourceFrame === repositoryDesign && !node.parentId && (node.pageId || DEFAULT_PAGE.id) === activePageId)
+                if (!frame || !root) return null
+                const title = frame.tabs.find(tab => tab.id === frame.activeTabId)?.title
+                return <RepositoryCompareSlider key={frame.id} zoom={camera.zoom} before={repositoryBefore[frame.id]}
+                  beforeLabel={root.name || title || 'Original'}
+                  rect={{ x: root.x, y: root.y, width: frame.width, height: frame.height }} />
+              })()}
+              {browsers.filter(frame => frame.id !== repositoryDesign && !frame.liveRepository?.flowDesign).map((frame) => (
                 <BrowserFrame
                   key={frame.id}
                   frame={frame}
+                  generating={!!generatingFrames[frame.id]}
+                  generatingLabel={generatingFrames[frame.id]}
+                  arriving={!!arrivingFrames[frame.id]}
                   selected={selectedBrowserIds.includes(frame.id)}
                   onSelect={(additive) => {
                     if (additive) {
@@ -7122,6 +9498,8 @@ export function App() {
                   onCloseWindow={() => {
                     closeBrowserWindow(frame.id)
                   }}
+                  styleGuideBusy={styleGuideBusy === frame.id}
+                  onStyleGuide={() => void buildStyleGuideFor(frame.id)}
                   onNewTab={() => {
                     void window.vanta.createTab(frame.id).then((next) => {
                       setBrowsers((current) =>
@@ -7247,7 +9625,9 @@ export function App() {
                       )
                     )
                     setCommentDraftText('')
-                    setActiveCommentId(active.id)
+                    // Leave only the profile pin; click the pin to show the comment.
+                    setActiveCommentId(null)
+                    setDesignSelectedIds([active.id])
                   }}
                   onCancelDraft={() => {
                     persistDesign(designRef.current.filter((node) => node.id !== active.id))
@@ -7302,20 +9682,10 @@ export function App() {
             />
           </div>
             </div>
-            {rail === 'chat' && (
-              <div className="workspace-page">
-                <ChatWorkspace
-                  messages={chatLog}
-                  busy={agentBusy}
-                  poppedOut={chatPoppedOut}
-                  onPopOut={popOutAgentsPanel}
-                  jev={jevThread}
-                />
-              </div>
-            )}
+
           </>
         )}
-        {view === 'canvas' && rail !== 'chat' && (
+        {view === 'canvas' && rail !== 'variables' && (
         <RightSidebar
           zoom={Math.round(clampZoom(camera.zoom) * 100)}
           inspect={inspect}
@@ -7330,9 +9700,20 @@ export function App() {
             persistDesign(result.nodes)
           }}
           browser={selected}
+          repositoryBrowser={repositoryFrame}
+          onRepositoryRestored={(id) => {
+            persistDesign(designRef.current.filter(node => node.liveSourceFrame !== id))
+            delete repositoryBaselines.current[id]
+            try { localStorage.setItem('scobe:repository-baselines', JSON.stringify(repositoryBaselines.current)) } catch {}
+            setRepositoryDesign(null); setRepositoryCompare(false); setSelectedId(id); setDesignSelectedIds([])
+            setCopyToast('Version restored. Switch to design to edit this version.')
+          }}
           tool={tool}
           theme={theme}
+          variableFileId={activeFileId || 'default'}
+          fileName={activeFile?.name || 'Untitled'}
           hideExpandChip={codingFullscreen}
+          quickEdits={<VoiceNote enabled={quickEditsEnabled} active={jev.voice.active} level={jev.voice.level} state={jev.voice.state} error={jev.voice.error} onToggle={toggleQuickEdits} showComposer={quickEditsComposer} onShowComposer={show=>{setQuickEditsComposer(show);localStorage.setItem('scobe:quick-edits-composer',String(show))}}/>}
           onPatchPage={(patch) => persistPages(pages.map((page) => (page.id === activePage.id ? { ...page, ...patch } : page)))}
           onPatchNode={(id, patch) => {
             const before = designRef.current.find((item) => item.id === id)
@@ -7430,7 +9811,131 @@ export function App() {
         />
         )}
       </div>
-      {view === 'canvas' && rail !== 'chat' && !codingFullscreen && !toolbarHiddenForAgentFs && actionBar && (
+      {/* A selected regular browser gets the same side and bottom resize bars (its own toolbar stays above it). */}
+      {view === 'canvas' && !repositoryFrame && selected && !selected.liveRepository && !codingFullscreen && <RepositoryLiveControls plain
+        frame={{ id: selected.id, title: selected.tabs.find(tab => tab.id === selected.activeTabId)?.title || 'page', x: selected.x, y: selected.y, width: selected.width, height: selected.height }}
+        live chrome={FRAME_CHROME_HEIGHT}
+        getCamera={getCameraForControls} getCanvas={getCanvasForControls}
+        onPlay={() => {}} onFullscreen={() => {}}
+        onResize={rect => patchFrame(selected.id, { x: rect.x, width: rect.width, height: rect.height })}
+      />}
+      {view === 'canvas' && repositoryFrame && !codingFullscreen && <RepositoryLiveControls
+        frame={{ id: repositoryFrame.id, title: repositoryFrame.tabs.find(tab => tab.id === repositoryFrame.activeTabId)?.title || 'page', x: repositoryFrame.x, y: repositoryFrame.y, width: repositoryFrame.width, height: repositoryFrame.height }}
+        live={repositoryDesign !== repositoryFrame.id && !repositoryFrame.liveRepository?.flowDesign}
+        chrome={FRAME_CHROME_HEIGHT}
+        getCamera={getCameraForControls} getCanvas={getCanvasForControls}
+        onPlay={() => void toggleRepositoryPage()}
+        onFullscreen={toggleRepositoryFullscreen}
+        onResize={rect => {
+          patchFrame(repositoryFrame.id, { x: rect.x, width: rect.width, height: rect.height })
+          // Keep the Design viewport (and Live-aligned content) matched to the frame size/position.
+          const nextFrame = { ...repositoryFrame, x: rect.x, width: rect.width, height: rect.height }
+          const synced = syncRepositoryViewportToFrame(designRef.current, nextFrame)
+          if (synced !== designRef.current) {
+            persistDesign(synced, { skipHistory: true, preserveLayout: true, skipComponentSync: true })
+          }
+        }}
+      />}
+      {view === 'canvas' && repositoryFrame && <RepositoryPageToolbar
+        onOpenAgent={target => void openRepositoryInAgent(target)}
+        onExpandFlow={target => void openExpandFlowInAgent(target)}
+        size={{ width: repositoryFrame.width, height: repositoryFrame.height }}
+        onResize={size => {
+          const x = Math.round(repositoryFrame.x + repositoryFrame.width / 2 - size.width / 2)
+          patchFrame(repositoryFrame.id, { width: size.width, height: size.height, x })
+          const nextFrame = { ...repositoryFrame, x, width: size.width, height: size.height }
+          const synced = syncRepositoryViewportToFrame(designRef.current, nextFrame)
+          if (synced !== designRef.current) {
+            persistDesign(synced, { skipHistory: true, preserveLayout: true, skipComponentSync: true })
+          }
+        }}
+        live={repositoryDesign !== repositoryFrame.id && !repositoryFrame.liveRepository?.flowDesign} busy={repositoryBusy}
+        changes={repositoryChanges.map(node => node.name || node.type)}
+        flowSteps={flowSteps}
+        recording={flowRecordingId === repositoryFrame.id}
+        onRecord={() => void (async()=>{
+          const frame=repositoryFrame
+          try {
+            if (!flowRecordingId) {setFlowSteps([]);await window.vanta.flowRecording(frame.id,true);setFlowRecordingId(frame.id);return}
+            const steps=await window.vanta.flowRecording(flowRecordingId,false)
+            setFlowRecordingId(null)
+            if(!steps?.length)return
+            const gap=160
+            const y=frame.y
+            const placedIds:string[]=[]
+            let nextDesign=designRef.current
+            for(const [index,step] of steps.entries()){
+              if(!step.tree||!step.frame)continue
+              const x=Math.round(frame.x+frame.width+gap+index*(frame.width+gap))
+              const stepFrame={...step.frame,x,y,width:frame.width,height:frame.height}
+              const captured=importSnapshot(step.tree,{x,y,pageId:activePageRef.current},()=>crypto.randomUUID())
+              for(const node of captured.nodes){
+                node.liveSourceFrame=stepFrame.id
+                node.sourceLayoutReady=true
+                node.layout=undefined
+                try{node.sourcePathname=new URL(step.url||'').pathname}catch{}
+              }
+              const pageRoot=captured.nodes.find(node=>node.id===captured.rootId)
+              if(pageRoot){pageRoot.name=step.label||('Step '+(index+1));pageRoot.flowSourceId=frame.id}
+              // Clip to the live frame size (same as a normal Design snapshot) so steps don't
+              // dump full-page trees on top of each other.
+              const wrapped=wrapRepositoryViewport(captured.nodes,stepFrame,crypto.randomUUID())
+              const viewport=wrapped.find(node=>node.repositoryViewport&&node.liveSourceFrame===stepFrame.id&&!node.parentId)
+              if(viewport){viewport.name=step.label||viewport.name;viewport.flowSourceId=frame.id}
+              repositoryBaselines.current[stepFrame.id]=structuredClone(wrapped)
+              nextDesign=[...nextDesign.filter(node=>node.liveSourceFrame!==stepFrame.id),...wrapped]
+              patchFrame(stepFrame.id,{
+                x,
+                y,
+                width:frame.width,
+                height:frame.height,
+                liveRepository:{
+                  ...(stepFrame.liveRepository||{name:step.label,local:true}),
+                  name:step.label,
+                  flowDesign:false
+                }
+              })
+              placedIds.push(stepFrame.id)
+            }
+            persistDesign(nextDesign,{preserveLayout:true,skipComponentSync:true})
+            try{localStorage.setItem('scobe:repository-baselines',JSON.stringify(repositoryBaselines.current))}catch{}
+            window.requestAnimationFrame(() => markFramesArriving(placedIds, 1200))
+            setCopyToast('Recorded '+steps.length+' screens in a row')
+          }catch(error){setCopyToast(error instanceof Error?error.message:'Recording failed')}
+        })()}
+        onToggle={() => void toggleRepositoryPage()}
+        onSelect={() => { if (repositoryDesign === repositoryFrame.id) setTool('pointer'); else void toggleRepositoryPage() }}
+        onExtract={element => {
+          repositoryExtract.current = true
+          // Picking an element needs the live page; once it's snapshotted, the page goes back to the mode it was in.
+          repositoryExtractReturn.current = repositoryDesign === repositoryFrame.id
+          if (element) { setSnapshotBrowserId(repositoryFrame.id); setRepositoryDesign(null) }
+          else { setRepositoryBusy('Snapshotting'); void window.vanta.snapshotPage(repositoryFrame.activeTabId).catch(error => { setRepositoryBusy(''); setCopyToast(error.message) }) }
+        }}
+        onFullscreen={toggleRepositoryFullscreen}
+        comparing={repositoryCompare && repositoryDesign === repositoryFrame.id}
+        onCompare={() => {
+          // Before/after slider over the page: your edits underneath, the original page over them, split by a draggable divider.
+          if (repositoryDesign !== repositoryFrame.id) { setRepositoryCompare(true); void toggleRepositoryPage(); return }
+          setRepositoryCompare(!repositoryCompare)
+        }}
+        discardLabel={repositorySelectedEdits.length ? `Discard edits to the selected element${repositorySelectedEdits.length > 1 ? 's' : ''}` : 'Discard all edits on this page'}
+        onDiscard={() => {
+          const baseline = repositoryBaselines.current[repositoryFrame.id]
+          if (!baseline) return
+          const result = discardRepositoryEdits(designRef.current, baseline, repositoryFrame.id, repositorySelectedEdits)
+          persistDesign(result.nodes, { historyLabel: repositorySelectedEdits.length ? 'Discarded element edits' : 'Discarded page edits' })
+          if (result.restored.length) setDesignSelectedIds(result.restored)
+        }}
+        onBuild={() => void buildRepositoryPage()}
+        onBranch={() => {
+          setRepositoryBusy('Copying design')
+          void window.vanta.forkRepositoryFrame(repositoryFrame.id)
+            .then(frame => { setSelectedId(frame.id); setDesignSelectedIds([]); setRepositoryDesign(null) })
+            .catch(error => setCopyToast(error.message)).finally(() => setRepositoryBusy(''))
+        }}
+      />}
+      {view === 'canvas' && !repositoryFrame && !codingFullscreen && !toolbarHiddenForAgentFs && actionBar && (
         <FrameActionBar
           id={actionBar.id}
           width={actionBar.width}
@@ -7446,6 +9951,7 @@ export function App() {
           onResize={actionBar.onResize}
           snapshot={actionBar.snapshot}
           measure={actionBar.measure}
+          styleGuide={actionBar.styleGuide}
           dock={actionBar.dock}
           onChromeChange={syncLayout}
         />
@@ -7462,12 +9968,12 @@ export function App() {
           syncLayout()
         }}
       >
-        {view === 'canvas' && !toolbarHiddenForAgentFs && (
+        {view === 'canvas' && rail !== 'variables' && !toolbarHiddenForAgentFs && (
           <motion.div
             key="canvas-toolbar"
             className={`canvas-toolbar-stack${createSvgOpen ? ' is-create-svg' : ''}`}
             initial={false}
-            animate={{ y: 0, opacity: 1, scale: 1 }}
+            animate={{ y: rail === 'chat' && chatBrowserFullscreen ? 220 : 0, opacity: rail === 'chat' && chatBrowserFullscreen ? 0 : 1, scale: 1 }}
             exit={
               reduceMotion
                 ? { opacity: 0, transition: { duration: 0.08 } }
@@ -7480,9 +9986,10 @@ export function App() {
                     }
                   }
             }
-            transition={{ duration: 0 }}
+            transition={rail === 'chat' ? (reduceMotion ? { duration: 0.08 } : { y: { duration: 0.34, ease: [0.4, 0, 0.2, 1] }, opacity: { duration: 0.22, delay: 0.1 } }) : { duration: 0 }}
+            style={{ pointerEvents: rail === 'chat' && chatBrowserFullscreen ? 'none' : undefined }}
             onUpdate={() => {
-              if (agentFsPending.current || toolbarHiddenForAgentFs) syncLayout()
+              if (rail === 'chat' || agentFsPending.current || toolbarHiddenForAgentFs) syncLayout()
             }}
             onAnimationComplete={() => syncLayout()}
             onPointerDown={(event) => event.stopPropagation()}
@@ -7527,128 +10034,20 @@ export function App() {
                 onApply={() => finishImageCrop(true)}
               />
             )}
-            <CanvasToolbar
-              onUndo={undoDesign} onRedo={redoDesign}
-              canUndo={designUndoPastRef.current.length > 0 && !isDesignGenerationBusy()}
-              canRedo={designUndoFutureRef.current.length > 0 && !isDesignGenerationBusy()}
-              tool={tool}
-              shape={shapeKind}
-              mode={switchMode}
-              strokeColor={tool === 'pen' || tool === 'pencil' || tool === 'brush' ? instrumentColors[tool] : selectedInk?.stroke || strokeColor}
-              strokeWeight={selectedInk?.strokeWidth || (tool === 'brush' ? brushWeight : tool === 'pen' ? penWeight : pencilWeight)}
-              brushStyle={selectedInk?.brushStyle || (tool === 'brush' ? brushStyle : pencilStyle)}
-              composerValue={chatInput}
-              composerBusy={agentBusy}
-              onChromeChange={syncLayout}
-              onTool={chooseTool}
-              onShape={(next) => {
-                setShapeKind(next)
-                chooseTool('shape')
-              }}
-              onMode={chooseMode}
-              drawingPaint={tool === 'pen' || tool === 'pencil' || tool === 'brush' ? instrumentPaints[tool] : undefined}
-              onDrawingPaint={(paint) => {
-                const active = toolRef.current
-                if (active !== 'pen' && active !== 'pencil' && active !== 'brush') return
-                setInstrumentPaints(previous => ({ ...previous, [active]: paint }))
-                const color = paint.type === 'solid' ? paint.color : paint.type === 'gradient' ? paint.stops[0]?.color : undefined
-                if (color) { setStrokeColor(color); setInstrumentColors(previous => ({ ...previous, [active]: color })) }
-                patchSelectedInk({ strokePaint: paint, ...(color ? { stroke: color } : {}) })
-              }}
-              instrumentColors={instrumentColors}
-              onStrokeColor={(color) => {
-                const active = toolRef.current
-                if (active === 'pen' || active === 'pencil' || active === 'brush') setInstrumentColors(previous => ({ ...previous, [active]: color }))
-                setStrokeColor(color)
-                patchSelectedInk({ stroke: color })
-              }}
-              onStrokeWeight={(weight) => {
-                if (tool === 'brush') setBrushWeight(weight)
-                else if (tool === 'pen') setPenWeight(weight)
-                else setPencilWeight(weight)
-                patchSelectedInk({ strokeWidth: weight })
-              }}
-              onBrushStyle={(style) => {
-                if (tool === 'brush') setBrushStyle(style)
-                else setPencilStyle(style)
-                patchSelectedInk({ brushStyle: style })
-              }}
-              onComposerChange={setChatInput}
-              onComposerSend={() => void sendChat()}
-              onSuggestion={(text) => setChatInput(text)}
-              showComposer={!chatPoppedOut || createSvgOpen}
-              jevComposer={jevComposer}
-              composerExtra={createSvgPanel}
-              createSvgActive={createSvgOpen}
-              onCreateSvg={() => {
-                if (createSvgOpen) {
-                  exitCreateSvg()
-                  return
-                }
-                setCreateSvgOpen(true)
-                // Paper-style: leave the field empty — ghost suggestions animate in the panel.
-                if (!createSvgBusy) setCreateSvgPrompt('')
-                setChatPoppedOut(false)
-              }}
-              inFileShaders={[
-                ...new Set(
-                  design.flatMap((node) =>
-                    getNodePaints(node)
-                      .filter((paint): paint is Extract<typeof paint, { type: 'shader' }> => paint.type === 'shader')
-                      .map((paint) => paint.shader)
-                  )
-                )
-              ]}
-              onSelectShader={(kind: ShaderKind) => {
-                exitCreateSvg()
-                const paint = defaultShader(kind)
-                const legacy = legacyFromPaints([paint])
-                const label = SHADER_OPTIONS.find((opt) => opt.id === kind)?.label || 'Shader'
-                const canvas = canvasRef.current
-                const cam = cameraRef.current
-                const center = canvas
-                  ? screenToWorld(cam, canvas.clientWidth / 2, canvas.clientHeight / 2)
-                  : { x: 120, y: 120 }
-                const width = 800
-                const height = 600
-                const id = crypto.randomUUID()
-                const sameName = designRef.current.filter(
-                  (node) =>
-                    (node.pageId || DEFAULT_PAGE.id) === activePageRef.current &&
-                    (node.name === label || node.name?.startsWith(`${label} -`))
-                ).length
-                const node: DesignNode = {
-                  id,
-                  type: 'rect',
-                  x: Math.round(center.x - width / 2),
-                  y: Math.round(center.y - height / 2),
-                  width,
-                  height,
-                  name: `${label} - ${sameName + 1}`,
-                  pageId: activePageRef.current,
-                  fills: [paint],
-                  fill: legacy.fill,
-                  fillOpacity: legacy.fillOpacity,
-                  radius: 16
-                }
-                persistDesign([...designRef.current, node])
-                setDesignSelectedIds([id])
-                setSelectedId(null)
-              }}
-            />
+            {canvasToolbar}
           </motion.div>
         )}
       </AnimatePresence>
       <ChatAgentsPopout
-        open={chatPoppedOut}
-        title={activeChat?.title || 'Agents'}
-        messages={chatLog}
+        open={view === 'canvas' && chatPoppedOut}
+        title="vChat"
+        messages={displayedChatMessages}
         busy={agentBusy}
         input={chatInput}
         onInput={setChatInput}
         onSend={() => void sendChat()}
         onClose={() => setChatPoppedOut(false)}
-        jev={jevThread}
+        jev={displayedThreadHandlers}
         jevComposer={jevComposer}
         composerExtra={createSvgPanel}
       />
@@ -7678,6 +10077,7 @@ export function App() {
           onDuplicate={duplicateSelected}
           onCopyStyles={copyStylesFromSelection}
           onPasteStyles={pasteStylesToSelection}
+          onCreateComponent={createComponentFromSelection}
           onFrameSelection={frameSelected}
           onWrapFlex={wrapFlexSelected}
           onRemoveFlex={removeFlexSelected}
@@ -7724,17 +10124,40 @@ export function App() {
           onDuplicate={duplicateSelected}
           onCopyStyles={copyStylesFromSelection}
           onPasteStyles={pasteStylesToSelection}
+          onCreateComponent={createComponentFromSelection}
           onFrameSelection={frameSelected}
           onWrapFlex={wrapFlexSelected}
           onRemoveFlex={removeFlexSelected}
           onDelete={deleteSelected}
+          pages={pages}
+          activePageId={activePageId}
+          onMoveToPage={moveSelectionToPage}
+          onBringToFront={() => moveSelectionZ('front')}
+          onSendToBack={() => moveSelectionZ('back')}
+          onGroup={groupSelected}
+          onUngroup={ungroupSelected}
+          onDetachInstance={detachInstancesInSelection}
+          onGoToMainComponent={goToMainComponentOfSelection}
+          onToggleVisible={toggleSelectionVisible}
+          onToggleLock={toggleSelectionLock}
+          onFlipHorizontal={() => flipSelection('x')}
+          onFlipVertical={() => flipSelection('y')}
+          onUseAsMask={maskSelection}
+          onFlatten={flattenSelected}
+          onOutlineStroke={outlineStrokeSelected}
+          onCombineAsVariants={combineSelectionAsVariants}
+          onAddVariant={() => designSelectedRef.current[0] && addVariantToSet(designSelectedRef.current[0])}
+          onSetThumbnail={() => {
+            const frameId=designSelectedRef.current[0]
+            if(!frameId)return
+            const undo=Boolean(designRef.current.find(node=>node.id===frameId)?.isFileThumbnail)
+            const next=designRef.current.map(node=>node.isFileThumbnail||node.id===frameId?{...node,isFileThumbnail:!undo&&node.id===frameId}:node)
+            persistDesign(next,{skipReflow:true})
+            void captureActiveFileThumbnail(activeFileIdRef.current,true).then(()=>flashCopyToast(undo?'Thumbnail restored to automatic':'Thumbnail set'),()=>flashCopyToast('Could not update thumbnail'))
+          }}
         />
       )}
-      {copyToast && (
-        <div className="export-toast is-copy" role="status">
-          {copyToast}
-        </div>
-      )}
+      <CanvasBuildNotice open={canvasBuildNotice} onClose={closeCanvasBuildNotice} onConnect={() => { setCanvasBuildNotice(false); setCodingPopup(true) }} />
     </div>
   )
 }

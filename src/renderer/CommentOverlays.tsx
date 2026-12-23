@@ -12,6 +12,7 @@ import {
 } from '../shared/comments'
 import { worldToScreen } from './canvasMath'
 import { EMOJI_CATEGORIES, searchEmojis } from './emojiData'
+import { useAccountProfile } from './accountProfile'
 
 export function CommentCursor({ x, y, visible }: { x: number; y: number; visible: boolean }) {
   if (!visible) return null
@@ -42,11 +43,11 @@ export function CommentBubbleMark({
   }
   return (
     <span className={`comment-pin-bubble${ghost ? ' is-ghost' : ''}${resolved ? ' is-resolved' : ''}`}>
-      <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+      <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
         <path
           d="M4 6.5C4 4.567 5.567 3 7.5 3h13C22.433 3 24 4.567 24 6.5v9c0 1.933-1.567 3.5-3.5 3.5H12.2L7.1 24.2a.8.8 0 0 1-1.35-.58V19H7.5C5.567 19 4 17.433 4 15.5v-9Z"
-          fill={ghost ? 'rgba(255,255,255,0.92)' : '#0D99FF'}
-          stroke={ghost ? 'rgba(13,153,255,0.55)' : '#0B6FBF'}
+          fill={ghost ? 'rgba(255,255,255,0.92)' : '#304D7A'}
+          stroke={ghost ? 'rgba(48, 77, 122,0.55)' : '#24395C'}
           strokeWidth="1.2"
         />
       </svg>
@@ -66,6 +67,24 @@ export function CommentRichText({ text }: { text: string }) {
           <span key={index}>{part.value}</span>
         )
       )}
+    </span>
+  )
+}
+
+/** Profile photo when set, otherwise the colored initial. */
+export function CommentAvatar({
+  person,
+  className = 'comment-person-avatar'
+}: {
+  person: CommentPerson
+  className?: string
+}) {
+  if (person.avatarUrl) {
+    return <img src={person.avatarUrl} alt="" className={className} />
+  }
+  return (
+    <span className={className} style={{ background: person.color }}>
+      {person.initial}
     </span>
   )
 }
@@ -156,13 +175,7 @@ function MentionMenu({
     <div className="comment-mention-menu" onPointerDown={(event) => event.stopPropagation()}>
       {people.map((person) => (
         <button key={person.id} type="button" onClick={() => onPick(person)}>
-          {person.avatarUrl ? (
-            <img src={person.avatarUrl} alt="" className="comment-person-avatar" />
-          ) : (
-            <span className="comment-person-avatar" style={{ background: person.color }}>
-              {person.initial}
-            </span>
-          )}
+          <CommentAvatar person={person} />
           <span className="comment-person-meta">
             <strong>{person.name}</strong>
             <em>{person.email}</em>
@@ -348,14 +361,37 @@ export function CommentThreadCard({
 }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [reply, setReply] = useState('')
+  // Pin click → compact (avatar + comment). Expand only for replies / thread actions.
+  const [expanded, setExpanded] = useState(false)
+  useAccountProfile()
+  const messages = node.messages || []
+  const first = messages[0]
+  const firstAuthor = getCommentPerson(first?.authorId || CURRENT_USER.id)
   const screen = worldToScreen(camera, node.x, node.y)
-  const left = screen.x + 18
-  const top = Math.max(8, screen.y - 8)
+  const compact = mode === 'thread' && !expanded && messages.length <= 1
+  // Compact sits on the pin so the profile picture + comment read as one control.
+  const left = compact ? screen.x - 4 : screen.x + 22
+  const top = Math.max(8, compact ? screen.y - 4 : screen.y - 8)
+
+  useEffect(() => {
+    setExpanded(false)
+  }, [mode, node.id])
 
   return (
-    <div className="comment-overlay-card" style={{ left, top }} onPointerDown={(event) => event.stopPropagation()}>
+    <div
+      className={`comment-overlay-card${compact ? ' is-compact' : ''}`}
+      style={{ left, top }}
+      onPointerDown={(event) => event.stopPropagation()}
+    >
       {mode === 'compose' ? (
         <CommentComposer value={draftText} onChange={onDraftText} onSubmit={onSubmitDraft} onCancel={onCancelDraft} />
+      ) : compact && first ? (
+        <button type="button" className="comment-posted-card" onClick={() => setExpanded(true)} title="Open thread">
+          <CommentAvatar person={firstAuthor} className="comment-posted-avatar" />
+          <span className="comment-posted-text">
+            <CommentRichText text={first.text} />
+          </span>
+        </button>
       ) : (
         <div className="comment-thread-card">
           <div className="comment-thread-head">
@@ -405,13 +441,11 @@ export function CommentThreadCard({
             )}
           </div>
           <div className="comment-thread-body">
-            {(node.messages || []).map((message) => {
+            {messages.map((message) => {
               const author = getCommentPerson(message.authorId)
               return (
                 <div key={message.id} className="comment-message">
-                  <span className="comment-person-avatar" style={{ background: author.color }}>
-                    {author.initial}
-                  </span>
+                  <CommentAvatar person={author} />
                   <div className="comment-message-main">
                     <div className="comment-message-meta">
                       <strong>{author.name}</strong>
@@ -437,6 +471,7 @@ export function CommentThreadCard({
               if (!reply.trim()) return
               onReply(reply.trim())
               setReply('')
+              setExpanded(true)
             }}
           />
         </div>

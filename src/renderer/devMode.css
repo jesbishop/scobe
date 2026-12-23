@@ -1,0 +1,272 @@
+/* Dev Mode inspect panel (Figma-style, maroon accent) */
+.dev-panel { --dev: #9B2C4A; --dev-soft: rgba(155, 44, 74, 0.12); display: flex; flex-direction: column; font-size: 11px; color: var(--text); }
+.dev-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px 10px; border-bottom: 1px solid var(--line); }
+.dev-head-title { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+.dev-head-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.dev-kind { align-self: flex-start; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 600; color: var(--dev); background: var(--dev-soft); }
+.dev-kind.is-component { color: #9747ff; background: rgba(151, 71, 255, 0.12); }
+.dev-size { flex: none; font: 500 11px 'JetBrains Mono', ui-monospace, monospace; color: var(--muted); }
+.dev-section { padding: 12px 16px 14px; border-bottom: 1px solid var(--line); }
+.dev-section h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 8px; font-size: 11px; font-weight: 600; }
+.dev-section-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.dev-section-head h4 { margin: 0; }
+.dev-seg { display: inline-flex; padding: 2px; border-radius: 6px; background: var(--field); }
+.dev-seg button { height: 20px; padding: 0 8px; border: 0; border-radius: 4px; font: inherit; font-size: 10.5px; font-weight: 500; color: var(--muted); background: transparent; cursor: pointer; }
+.dev-seg button.is-on { color: var(--text); background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.dev-select { height: 22px; padding: 0 4px; border: 0; border-radius: 5px; font: inherit; font-size: 10.5px; font-weight: 500; color: var(--text); background: var(--field); cursor: pointer; }
+.dev-code { position: relative; border-radius: 8px; background: var(--field); box-shadow: inset 0 0 0 1px var(--line); }
+.dev-code pre { max-height: 260px; margin: 0; padding: 10px 12px 34px; overflow: auto; font: 11px/18px 'JetBrains Mono', ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; color: var(--text); }
+.dev-copy { position: absolute; right: 6px; bottom: 6px; display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border: 0; border-radius: 5px; font: inherit; font-size: 10.5px; font-weight: 500; color: #fff; background: var(--dev); cursor: pointer; }
+.dev-copy:hover { filter: brightness(1.05); }
+.dev-row { position: relative; display: flex; align-items: center; gap: 8px; width: 100%; min-height: 26px; padding: 0 6px; margin: 0 -6px; border: 0; border-radius: 5px; font: inherit; text-align: left; color: inherit; background: transparent; cursor: copy; width: calc(100% + 12px); }
+.dev-row:hover { background: var(--hover); }
+.dev-row.is-copied { background: var(--dev-soft); }
+.dev-row-label { flex: none; width: 92px; color: var(--muted); }
+.dev-row-value { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; justify-content: flex-end; font: 11px 'JetBrains Mono', ui-monospace, monospace; }
+.dev-row-value > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-row-icon { flex: none; color: var(--dev); }
+.dev-var { padding: 1px 6px; border-radius: 4px; font: 500 10.5px Inter, system-ui, sans-serif; color: var(--text); background: var(--field); box-shadow: inset 0 0 0 1px var(--line); white-space: nowrap; }
+.dev-var + span { color: var(--muted); }
+.dev-component { display: flex; align-items: center; gap: 6px; margin-bottom: 4px; font-weight: 600; color: #9747ff; }
+.dev-box { position: relative; padding: 22px 14px 14px; border-radius: 8px; border: 1px dashed var(--line); text-align: center; }
+.dev-box-tag { position: absolute; top: 5px; left: 8px; font-size: 9.5px; color: var(--muted-2); }
+.dev-box-pad { position: relative; display: grid; grid-template: 22px 1fr 22px / 30px 1fr 30px; align-items: center; justify-items: center; padding: 0; border-radius: 6px; background: rgba(48, 77, 122, 0.08); box-shadow: inset 0 0 0 1px rgba(48, 77, 122, 0.3); font: 10.5px 'JetBrains Mono', ui-monospace, monospace; color: #24395C; }
+.dev-box-tag.is-pad { top: 4px; left: 6px; color: #24395C; opacity: 0.7; font-family: Inter, system-ui, sans-serif; }
+.dev-box-t { grid-area: 1 / 2; }
+.dev-box-r { grid-area: 2 / 3; }
+.dev-box-b { grid-area: 3 / 2; }
+.dev-box-l { grid-area: 2 / 1; }
+.dev-box-content { grid-area: 2 / 2; width: 100%; padding: 10px 6px; border-radius: 4px; font-weight: 500; color: var(--text); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.dev-type-sample { margin-bottom: 6px; font-size: 40px; line-height: 44px; }
+.dev-color { display: flex; align-items: center; gap: 10px; width: calc(100% + 12px); margin: 0 -6px; padding: 5px 6px; border: 0; border-radius: 6px; font: inherit; text-align: left; color: inherit; background: transparent; cursor: copy; }
+.dev-color:hover { background: var(--hover); }
+.dev-color.is-copied { background: var(--dev-soft); }
+.dev-swatch { flex: none; width: 24px; height: 24px; border-radius: 6px; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1); }
+.dev-color-text { display: flex; flex-direction: column; gap: 1px; flex: 1; min-width: 0; }
+.dev-color-text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: 500 11px 'JetBrains Mono', ui-monospace, monospace; }
+.dev-color-text small { font-size: 10.5px; color: var(--muted); }
+.dev-empty { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 48px 24px; text-align: center; }
+.dev-empty-icon { display: grid; place-items: center; width: 40px; height: 40px; margin-bottom: 4px; border-radius: 12px; color: var(--dev); background: var(--dev-soft); }
+.dev-empty b { font-size: 12.5px; font-weight: 600; }
+.dev-empty p { max-width: 220px; margin: 0; line-height: 17px; color: var(--muted); }
+.dev-empty small { margin-top: 4px; color: var(--muted-2); }
+
+/* Design | Dev toggle in the right sidebar header */
+.dev-toggle { display: inline-flex; padding: 2px; border-radius: 7px; background: var(--field); }
+.dev-toggle button { height: 22px; padding: 0 9px; border: 0; border-radius: 5px; font: inherit; font-size: 11px; font-weight: 500; color: var(--muted); background: transparent; cursor: pointer; }
+.dev-toggle button.is-on { color: var(--text); background: var(--bg); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08); }
+.dev-toggle button.is-dev.is-on { color: #fff; background: var(--dev); }
+
+.dev-mode-badge {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 999px;
+  font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; color: #fff; background: var(--dev, #9B2C4A);
+}
+
+.dev-inspect-tabs {
+  display: flex; align-items: center; gap: 4px; padding: 10px 12px 0; border-bottom: 1px solid var(--line);
+}
+.dev-inspect-tabs button {
+  height: 28px; padding: 0 10px; border: 0; border-radius: 8px 8px 0 0; font: inherit; font-size: 12px; font-weight: 550;
+  color: var(--muted); background: transparent; cursor: pointer;
+}
+.dev-inspect-tabs button.is-on {
+  color: var(--text); background: color-mix(in srgb, var(--dev, #9B2C4A) 12%, transparent);
+  box-shadow: inset 0 -2px 0 var(--dev, #9B2C4A);
+}
+.dev-inspect-tabs button.is-muted { opacity: 0.55; cursor: default; }
+
+.dev-page-head { padding: 14px 16px 10px; border-bottom: 1px solid var(--line); }
+.dev-page-title { display: flex; flex-direction: column; gap: 6px; }
+.dev-page-title b { font-size: 15px; font-weight: 650; letter-spacing: -0.01em; }
+.dev-page-kind { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+
+.dev-field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+.dev-field > span { color: var(--muted); font-size: 11px; font-weight: 500; }
+.dev-select.is-block { width: 100%; height: 28px; padding: 0 8px; }
+
+.dev-mcp-row { display: flex; align-items: center; gap: 8px; }
+.dev-mcp-clients { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.dev-mcp-label { color: var(--muted); font-size: 11px; }
+.dev-mcp-chip {
+  display: inline-flex; align-items: center; max-width: 100%; height: 28px; padding: 0 10px; border: 0; border-radius: 8px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: 11.5px; font-weight: 500;
+  color: var(--text); background: var(--field); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer;
+}
+.dev-mcp-chip:hover { background: var(--hover); }
+.dev-icon-btn {
+  width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 8px;
+  color: var(--muted); background: var(--field); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer;
+}
+.dev-icon-btn:hover { color: var(--text); background: var(--hover); }
+
+.dev-badge {
+  display: inline-flex; align-items: center; height: 18px; padding: 0 7px; border-radius: 999px;
+  font-size: 10px; font-weight: 600; color: var(--muted); background: var(--field); box-shadow: inset 0 0 0 1px var(--line);
+}
+.dev-inline-link {
+  display: inline; padding: 0; border: 0; background: transparent; color: var(--dev); font: inherit; font-weight: 600; cursor: pointer;
+}
+.dev-inline-link:hover { text-decoration: underline; }
+.dev-action.is-block { width: 100%; }
+.dev-help { color: var(--muted); }
+.dev-flow-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dev-flow-list li {
+  min-height: 28px; display: flex; align-items: center; padding: 0 6px; border-radius: 6px;
+  color: var(--muted); font-size: 12px; font-weight: 500;
+}
+.dev-flow-list li:hover { background: var(--hover); color: var(--text); }
+
+.dev-toast {
+  position: sticky; top: 0; z-index: 2; margin: 0; padding: 8px 16px; font-size: 11px; font-weight: 500;
+  color: #7E233C; background: rgba(155, 44, 74, 0.14); border-bottom: 1px solid rgba(155, 44, 74, 0.28);
+}
+
+.dev-note { margin: 0 0 10px; line-height: 1.45; color: var(--muted); }
+.dev-action {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 28px; padding: 0 10px;
+  border: 0; border-radius: 7px; font: inherit; font-size: 11px; font-weight: 550; color: #fff; background: var(--dev); cursor: pointer;
+}
+.dev-action:hover { filter: brightness(1.05); }
+.dev-action.is-ghost { color: var(--text); background: var(--field); box-shadow: inset 0 0 0 1px var(--line); }
+.dev-action.is-ghost.is-on, .dev-action.is-on { color: #fff; background: var(--dev); box-shadow: none; }
+.dev-agent-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.dev-agent-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 10px; }
+.dev-agent-card {
+  display: flex; align-items: center; gap: 8px; min-height: 34px; padding: 6px 8px; border: 0; border-radius: 8px;
+  font: inherit; font-size: 11px; font-weight: 500; text-align: left; color: var(--text); background: var(--field);
+  box-shadow: inset 0 0 0 1px var(--line); cursor: pointer;
+}
+.dev-agent-card:hover { background: var(--hover); }
+.dev-agent-card img { border-radius: 4px; }
+
+.dev-ready-toggle {
+  display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 6px 8px; border-radius: 8px;
+  background: var(--field); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; font-weight: 500;
+}
+.dev-ready-toggle.is-on { background: var(--dev-soft); box-shadow: inset 0 0 0 1px rgba(155, 44, 74, 0.35); color: #7E233C; }
+.dev-ready-toggle input { accent-color: #9B2C4A; }
+
+.dev-connect-row { display: flex; gap: 6px; margin-bottom: 8px; }
+.dev-connect-input {
+  flex: 1; min-width: 0; height: 28px; padding: 0 8px; border: 0; border-radius: 7px; font: 11px 'JetBrains Mono', ui-monospace, monospace;
+  color: var(--text); background: var(--field); box-shadow: inset 0 0 0 1px var(--line);
+}
+.dev-prefs-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; color: var(--muted); }
+
+/* Left rail — Ready for development */
+.dev-ready-rail {
+  display: flex; flex-direction: column; gap: 8px; padding: 10px 12px 12px; border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, rgba(155, 44, 74, 0.06), transparent 88%);
+}
+.dev-ready-rail-head {
+  display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 600; color: var(--text);
+}
+.dev-ready-rail-head.is-sub { margin-top: 4px; color: var(--muted); font-weight: 550; }
+.dev-ready-rail-head b {
+  margin-left: auto; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; display: grid; place-items: center;
+  font-size: 10px; color: #fff; background: var(--dev, #9B2C4A);
+}
+.dev-ready-empty { margin: 0; font-size: 11px; line-height: 1.4; color: var(--muted); }
+.dev-ready-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.dev-ready-row { position: relative; display: flex; align-items: center; gap: 4px; min-height: 28px; }
+.dev-ready-select {
+  display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; height: 28px; padding: 0 6px; border: 0; border-radius: 6px;
+  font: inherit; font-size: 11px; font-weight: 500; text-align: left; color: var(--text); background: transparent; cursor: pointer;
+}
+.dev-ready-select:hover { background: var(--hover); }
+.dev-ready-select span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dev-ready-link-icon { flex: none; color: var(--dev); }
+.dev-ready-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.dev-ready-mini {
+  height: 22px; padding: 0 6px; border: 0; border-radius: 5px; font: inherit; font-size: 10px; font-weight: 550;
+  color: var(--muted); background: transparent; cursor: pointer;
+}
+.dev-ready-mini:hover, .dev-ready-mini.is-on { color: var(--text); background: var(--field); }
+.dev-ready-agent-menu {
+  position: absolute; right: 0; top: calc(100% + 2px); z-index: 5; display: flex; flex-direction: column; min-width: 140px;
+  padding: 4px; border-radius: 8px; background: var(--bg); box-shadow: 0 8px 24px rgba(0,0,0,.16), inset 0 0 0 1px var(--line);
+}
+.dev-ready-agent-menu button {
+  display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 8px; border: 0; border-radius: 6px;
+  font: inherit; font-size: 11px; text-align: left; color: var(--text); background: transparent; cursor: pointer;
+}
+.dev-ready-agent-menu button:hover { background: var(--hover); }
+.dev-ready-agent-menu img { border-radius: 3px; }
+.dev-ready-path {
+  max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font: 10px 'JetBrains Mono', ui-monospace, monospace; color: var(--muted);
+}
+.dev-ready-scobe { padding-top: 4px; }
+.dev-ready-scobe p { margin: 0 0 6px; font-size: 10.5px; line-height: 1.4; color: var(--muted); }
+.dev-ready-scobe-btn {
+  width: 100%; height: 28px; border: 0; border-radius: 7px; font: inherit; font-size: 11px; font-weight: 550;
+  color: var(--text); background: var(--field); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer;
+}
+.dev-ready-scobe-btn:hover { background: var(--hover); }
+
+.canvas-dev-btn.is-on, .canvas-ruler-btn.is-on { color: #7E233C; background: rgba(155, 44, 74, 0.14); }
+.canvas-dev-btn.is-on:hover, .canvas-ruler-btn.is-on:hover { background: rgba(155, 44, 74, 0.22); }
+
+.toolbar-dev-divider {
+  width: 1px; height: 18px; margin: 0 2px; background: var(--line); flex: none;
+}
+
+/* Dropdowns in Dev Mode: Scobe's own menu, styled like the canvas popups (sidebar grey in light mode). */
+.dev-panel .scobe-select { display:flex; width:100%; }
+.dev-panel .scobe-select-button { width:100%; min-width:0; height:28px; padding:0 8px; border:0; border-radius:5px; background:var(--field); color:var(--text); font:500 11.5px/1 var(--font); }
+.dev-panel .scobe-select.is-small { width:auto; }
+.dev-panel .scobe-select.is-small .scobe-select-button { width:auto; min-width:64px; height:22px; gap:6px; padding:0 6px; font-size:10.5px; }
+.dev-panel .scobe-select-button:hover, .dev-panel .scobe-select.is-open .scobe-select-button { background:var(--hover); }
+.dev-panel .scobe-select-button svg { color:var(--muted); }
+.dev-panel .scobe-select-menu, html[data-style] .dev-panel .scobe-select-menu, [data-theme='dark'] .dev-panel .scobe-select-menu { top:calc(100% + 4px); padding:6px; border:1px solid var(--line); border-radius:9px; background:var(--sidebar); box-shadow:var(--popup-shadow); }
+.dev-panel .scobe-select.is-small .scobe-select-menu { left:auto; right:0; }
+.dev-panel .scobe-select-menu > button, html[data-style] .dev-panel .scobe-select-menu > button, [data-theme='dark'] .dev-panel .scobe-select-menu > button { height:28px; padding:0 7px; border-radius:4px; color:var(--text); font:400 12px/1 var(--font); }
+.dev-panel .scobe-select-menu > button svg, [data-theme='dark'] .dev-panel .scobe-select-menu > button svg { color:var(--text); }
+.dev-panel .scobe-select-menu > button.is-active, html[data-style] .dev-panel .scobe-select-menu > button.is-active, [data-theme='dark'] .dev-panel .scobe-select-menu > button.is-active { background:var(--hover); }
+.dev-panel .scobe-select-menu > button[aria-selected='true'] { font-weight:500; }
+
+/* Send to agent: the prompt in a box, then a full-width Copy prompt button. */
+.dev-prompt-box { display:flex; flex-direction:column; gap:6px; margin:2px 0 8px; padding:11px 12px; border:1px solid var(--line); border-radius:8px; font:500 11px/1.35 ui-monospace, 'SF Mono', Consolas, monospace; color:var(--text-strong); }
+.dev-prompt-box > span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.dev-prompt-ref { color:#5b8def; }
+.dev-prompt-copy { display:flex; align-items:center; justify-content:center; gap:6px; width:100%; height:30px; margin-bottom:6px; border:1px solid var(--line); border-radius:8px; background:var(--panel); color:var(--text-strong); font:500 12px/1 var(--font); cursor:pointer; }
+.dev-prompt-copy:hover, .dev-prompt-copy.is-on { background:var(--hover); }
+.dev-prompt-copy.is-quiet { color:var(--muted); }
+.dev-panel .dev-mcp { padding-block:12px 14px; border-bottom:1px solid var(--line); }
+/* Same side spacing as the design sidebar. */
+.has-file-strip .rightbar .dev-panel .dev-section { padding-inline:8px; }
+.dev-panel .dev-mcp .prop-section-head { margin-bottom:8px; }
+/* The dropdown button keeps its grey; the menu stays sidebar grey and only shades a row while it's being clicked. */
+.dev-panel .scobe-select-button:hover, .dev-panel .scobe-select.is-open .scobe-select-button { background:var(--field); }
+.dev-panel .scobe-select-menu > button.is-active, html[data-style] .dev-panel .scobe-select-menu > button.is-active, [data-theme='dark'] .dev-panel .scobe-select-menu > button.is-active { background:transparent; }
+.dev-panel .scobe-select-menu > button:active, [data-theme='dark'] .dev-panel .scobe-select-menu > button:active { background:var(--hover); }
+.dev-panel .scobe-select-menu > button:focus-visible { outline:1px solid var(--line); outline-offset:-1px; }
+/* The prompt box: the first line is editable right in the box (no hover tooltip or fill). */
+.dev-prompt-box { cursor:text; background:transparent; }
+.dev-prompt-box textarea { display:block; width:100%; min-height:15px; padding:0; border:0; outline:0; resize:none; overflow:hidden; field-sizing:content; background:transparent; color:var(--text-strong); font:inherit; line-height:1.35; }
+.dev-prompt-box:focus-within { border-color:var(--muted); }
+/* The whole link shows (wrapping instead of "…"), and there's room to type more under it. */
+.dev-prompt-box > .dev-prompt-ref { white-space:normal; overflow:visible; text-overflow:clip; overflow-wrap:anywhere; }
+.dev-prompt-box textarea.dev-prompt-more { min-height:15px; color:var(--text-strong); }
+.dev-prompt-box textarea.dev-prompt-more::placeholder { color:var(--muted); opacity:.8; }
+/* Dev Mode dropdown menus match the design sidebar's Fixed / Hug / Fill menu: solid grey, shaded hover and chosen row. */
+.dev-panel .scobe-select-menu, html[data-style] .dev-panel .scobe-select-menu, [data-theme='dark'] .dev-panel .scobe-select-menu { gap:1px; padding:4px; border:1px solid var(--line); border-radius:8px; background:#e9e9e9; box-shadow:var(--popup-shadow); opacity:1; }
+[data-theme='dark'] .dev-panel .scobe-select-menu, html[data-style] [data-theme='dark'] .dev-panel .scobe-select-menu { background:#303030; }
+.dev-panel .scobe-select-menu > button, html[data-style] .dev-panel .scobe-select-menu > button, [data-theme='dark'] .dev-panel .scobe-select-menu > button { height:28px; padding:0 8px; border-radius:5px; color:var(--text-strong); font:400 12px/1 var(--font); }
+.dev-panel .scobe-select-menu > button:hover, .dev-panel .scobe-select-menu > button[aria-selected='true'], .dev-panel .scobe-select-menu > button.is-active:hover { background:#dcdcdc; }
+[data-theme='dark'] .dev-panel .scobe-select-menu > button:hover, [data-theme='dark'] .dev-panel .scobe-select-menu > button[aria-selected='true'] { background:#414141; }
+.dev-panel .scobe-select-menu > button[aria-selected='true'] { font-weight:400; }
+.dev-panel .scobe-select-menu > button svg, [data-theme='dark'] .dev-panel .scobe-select-menu > button svg { color:var(--text-strong); }
+html[data-style] .dev-panel .scobe-select-menu > button:is(:hover, [aria-selected='true']) { background:#dcdcdc; }
+html[data-style] [data-theme='dark'] .dev-panel .scobe-select-menu > button:is(:hover, [aria-selected='true']) { background:#414141; }
+.dev-panel .scobe-select-menu { animation:none; }
+
+/* Copy prompt: once copied, the button turns black and a check draws itself in */
+.dev-prompt-copy { transition: background-color .18s ease, color .18s ease, border-color .18s ease; }
+.dev-prompt-copy.is-copied, .dev-prompt-copy.is-copied:hover { background: #111111; border-color: #111111; color: #ffffff; }
+[data-theme='dark'] .dev-prompt-copy.is-copied, [data-theme='dark'] .dev-prompt-copy.is-copied:hover { background: #000000; border-color: #000000; color: #ffffff; }
+.dev-prompt-check { flex: none; animation: dev-check-pop .28s cubic-bezier(.34, 1.56, .64, 1) both; }
+.dev-prompt-check path { stroke-dasharray: 22; stroke-dashoffset: 22; animation: dev-check-draw .32s .06s cubic-bezier(.65, 0, .35, 1) forwards; }
+@keyframes dev-check-draw { to { stroke-dashoffset: 0; } }
+@keyframes dev-check-pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .dev-prompt-check, .dev-prompt-check path { animation: none; stroke-dashoffset: 0; } }

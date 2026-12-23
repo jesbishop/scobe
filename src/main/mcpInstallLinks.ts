@@ -6,7 +6,7 @@ export function buildCursorInstallMcpUrl(mcpUrl: string): string {
     url: mcpUrl
   }
   const encoded = Buffer.from(JSON.stringify(config), 'utf8').toString('base64')
-  return `https://cursor.com/install-mcp?name=${encodeURIComponent('vanta')}&config=${encodeURIComponent(encoded)}`
+  return `https://cursor.com/install-mcp?name=${encodeURIComponent('scobe')}&config=${encodeURIComponent(encoded)}`
 }
 
 export function buildCursorMcpDeeplink(mcpUrl: string): string {
@@ -15,7 +15,7 @@ export function buildCursorMcpDeeplink(mcpUrl: string): string {
     url: mcpUrl
   }
   const encoded = Buffer.from(JSON.stringify(config), 'utf8').toString('base64url')
-  return `cursor://anysphere.cursor-deeplink/mcp/install?name=${encodeURIComponent('vanta')}&config=${encoded}`
+  return `cursor://anysphere.cursor-deeplink/mcp/install?name=${encodeURIComponent('scobe')}&config=${encoded}`
 }
 
 export function buildCursorAgentsUrl(): string {

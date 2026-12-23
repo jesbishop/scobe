@@ -1,19 +1,32 @@
 {
   "name": "vanta",
   "productName": "Scobe",
-  "version": "0.2.0",
+  "version": "0.2.2",
   "description": "Scobe design canvas with live browsers and an MCP server for coding agents.",
   "author": "Jesse Bishop",
   "private": true,
   "main": "./out/main/index.js",
   "scripts": {
-    "dev": "electron-vite dev",
+    "dev": "electron-vite dev --watch",
     "build": "electron-vite build",
     "preview": "electron-vite preview",
     "typecheck": "tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p tsconfig.web.json",
+    "icons": "node scripts/build-icon-index.mjs",
     "dist": "electron-vite build && electron-builder --publish never",
     "dist:win": "electron-vite build && electron-builder --win --publish never",
-    "release": "electron-vite build && electron-builder --publish always"
+    "release": "electron-vite build && electron-builder --publish always",
+    "predist": "node scripts/check-cloud-release.mjs",
+    "predist:win": "node scripts/check-cloud-release.mjs",
+    "prerelease": "node scripts/check-cloud-release.mjs",
+    "test:canvas-agent": "node --test server/canvas-agent.test.mjs server/jev-shadows.test.mjs server/jev-effect-speech.test.mjs server/jev-context-followups.test.mjs server/shape-shadow-chrome.test.mjs server/layer-preview.test.mjs server/canvas-edit-checkpoint.test.mjs server/canvas-edit-history.test.mjs server/component-actions.test.mjs server/component-instances.test.mjs server/variables.test.mjs server/jev-blend-modes.test.mjs server/jev-removal.test.mjs server/jev-frames.test.mjs server/jev-lines.test.mjs server/jev-shapes.test.mjs server/jev-polygon-star.test.mjs server/jev-opacity-target.test.mjs server/jev-pointer-hover.test.mjs server/jev-short-requests.test.mjs server/jev-spoken-history.test.mjs server/voice-signal.test.mjs server/voice-realtime.test.mjs server/voice-worklet.test.mjs server/voice-commands.test.mjs server/mcp-layout.test.mjs",
+    "test:repository": "node --test server/repository-catalog.test.mjs server/repository-import-progress.test.mjs server/repository-runner.test.mjs",
+    "test:repository:browser": "node --test server/repository-preview.test.mjs",
+    "test:gateway": "node --test server/ai-gateway.test.mjs server/cloud-session.test.mjs",
+    "dev:ui": "node scripts/dev-ui.mjs",
+    "dev:web": "vite --config vite.web.config.ts",
+    "build:web": "vite build --config vite.web.config.ts",
+    "preview:web": "npx serve site -l 4321",
+    "build:extension": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-extension.mjs"
   },
   "build": {
     "appId": "com.vanta.app",
@@ -45,6 +58,11 @@
         "nsis"
       ],
       "files": [
+        "out/**/*",
+        "resources/**/*",
+        "package.json",
+        "!**/.env",
+        "!**/.env.*",
         "!node_modules/onnxruntime-node/bin/napi-v3/{darwin,linux}/**"
       ]
     },
@@ -65,6 +83,11 @@
         "zip"
       ],
       "files": [
+        "out/**/*",
+        "resources/**/*",
+        "package.json",
+        "!**/.env",
+        "!**/.env.*",
         "!node_modules/onnxruntime-node/bin/napi-v3/{win32,linux}/**"
       ]
     },
@@ -76,8 +99,16 @@
         "AppImage"
       ],
       "files": [
+        "out/**/*",
+        "resources/**/*",
+        "package.json",
+        "!**/.env",
+        "!**/.env.*",
         "!node_modules/onnxruntime-node/bin/napi-v3/{win32,darwin}/**"
       ]
+    },
+    "electronDownload": {
+      "cache": ".build-cache/electron"
     }
   },
   "dependencies": {
@@ -88,6 +119,8 @@
     "@quiverai/sdk": "^0.9.4",
     "electron-updater": "^6.8.9",
     "express": "^5.2.1",
+    "jsonc-parser": "^3.3.1",
+    "typescript": "^5.9.2",
     "ws": "^8.18.3",
     "zod": "^4.6.4"
   },
@@ -113,10 +146,10 @@
     "electron-vite": "^4.0.0",
     "lucide-react": "^1.57.0",
     "motion": "^13.2.0",
+    "playwright": "^1.62.1",
     "pngjs": "^7.0.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
-    "typescript": "^5.9.2",
     "vite": "^6.3.5"
   }
 }

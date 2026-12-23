@@ -1,0 +1,14 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { buildSync } from 'esbuild';
+import { parse } from 'jsonc-parser';
+const require = createRequire(import.meta.url);
+const source=buildSync({entryPoints:[fileURLToPath(new URL('../src/main/vscodeMcp.ts',import.meta.url))],bundle:true,write:false,platform:'node',format:'cjs',packages:'external'}).outputFiles[0].text;
+const module={exports:{}};new Function('require','module','exports',source)(require,module,module.exports);
+const edit=module.exports.editVscodeMcpConfig, url='http://127.0.0.1:29980/mcp';
+test('VS Code install preserves comments, unrelated servers, and input definitions',()=>{const before='{// Keep my settings\n"inputs":[{"id":"token","type":"promptString"}],"servers":{"other":{"type":"http","url":"https://example.com/mcp"},},}';const after=edit(before,url);assert.match(after,/Keep my settings/);const doc=parse(after);assert.equal(doc.servers.scobe.type,'http');assert.equal(doc.servers.scobe.url,url);assert.equal(doc.servers.other.url,'https://example.com/mcp');assert.equal(doc.inputs[0].id,'token');assert.equal(edit(after,url),after);});
+test('invalid VS Code config is rejected without changing it',()=>{assert.throws(()=>edit('{broken',url),/invalid/);assert.throws(()=>edit('{"servers":[]}',url),/invalid/);});
+test('disconnect only removes Scobe at its own local endpoint',()=>{const before=edit('{"servers":{"other":{"command":"my-server"}}}',url);const after=parse(edit(before,url,true));assert.equal(after.servers.scobe,undefined);assert.equal(after.servers.other.command,'my-server');const custom='{"servers":{"scobe":{"type":"http","url":"https://custom.example/mcp"}}}';assert.equal(edit(custom,url,true),custom);});
+test('new VS Code configuration uses the VS Code servers schema',()=>{const doc=parse(edit('',url));assert.deepEqual(doc,{servers:{scobe:{type:'http',url}}});});

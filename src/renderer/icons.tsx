@@ -1,3 +1,4 @@
+import {SparkleIcon} from './lucideIcons'
 import { useId } from 'react'
 import type { CSSProperties, ReactNode, SVGProps } from 'react'
 import logoMarkUrl from './assets/vanta-mark.png'
@@ -71,19 +72,7 @@ export function IconNavFile({ size = 20, ...props }: IconProps) {
   )
 }
 
-export function IconNavChat({ size = 20, ...props }: IconProps) {
-  return (
-    <Icon size={size} viewBox="0 0 24 24" {...props}>
-      <path
-        d="M12 4.2c.34 4.7 2.93 7.28 7.63 7.62-4.7.34-7.29 2.93-7.63 7.63-.34-4.7-2.93-7.29-7.63-7.63 4.7-.34 7.29-2.93 7.63-7.62Z"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinejoin="round"
-      />
-    </Icon>
-  )
-}
+export function IconNavChat({size=20,className,style}:IconProps){return <SparkleIcon size={size} className={className} style={style}/>}
 
 export function IconNavSearch({ size = 20, ...props }: IconProps) {
   return (
@@ -332,19 +321,27 @@ export function IconTextOnPath({ size = 20, ...props }: IconProps) {
 export function VantaLogo({
   height = 28,
   className,
-  style
+  style,
+  plain
 }: {
   height?: number
   className?: string
   style?: CSSProperties
+  /** The original solid wordmark in currentColor, without the white-letters-with-outline treatment. */
+  plain?: boolean
 }) {
   const width = Math.round((height * 916) / 169)
+  if (plain) {
+    return <span role="img" aria-label="Scobe" className={className} style={{
+      width, height, display: 'inline-block', flex: 'none', backgroundColor: 'currentColor',
+      WebkitMaskImage: `url(${logoWordmarkUrl})`, maskImage: `url(${logoWordmarkUrl})`,
+      WebkitMaskRepeat: 'no-repeat', maskRepeat: 'no-repeat', WebkitMaskPosition: 'center', maskPosition: 'center',
+      WebkitMaskSize: 'contain', maskSize: 'contain', ...style
+    }} />
+  }
   const maskStyle: CSSProperties = {
-    width,
-    height,
-    display: 'inline-block',
-    flex: 'none',
-    backgroundColor: 'currentColor',
+    position: 'absolute',
+    inset: 0,
     WebkitMaskImage: `url(${logoWordmarkUrl})`,
     maskImage: `url(${logoWordmarkUrl})`,
     WebkitMaskRepeat: 'no-repeat',
@@ -352,10 +349,14 @@ export function VantaLogo({
     WebkitMaskPosition: 'center',
     maskPosition: 'center',
     WebkitMaskSize: 'contain',
-    maskSize: 'contain',
-    ...style
+    maskSize: 'contain'
   }
-  return <span role="img" aria-label="Scobe" className={className} style={maskStyle} />
+  // White letters; the wrapper draws the outline around them in the theme's colour (`scobe-wordmark` in
+  // canvasTopNavigation.css / themeStyles.ts). A filter on the masked letters would be clipped, hence the wrapper.
+  return <span role="img" aria-label="Scobe" className={`scobe-wordmark${className ? ` ${className}` : ''}`}
+    style={{ display: 'inline-block', flex: 'none', width, height, ...style }}>
+    <span className="scobe-wordmark-fill" style={maskStyle} />
+  </span>
 }
 
 /** Favicon mark: S only (inherits currentColor). */
@@ -450,5 +451,28 @@ export function IconCreateSvg({ size = 20, ...props }: IconProps) {
         fill="currentColor"
       />
     </Icon>
+  )
+}
+
+// The Design system rail icon: a palette (it was the Export Design Tokens icon).
+export function IconNavDesignSystem({ size = 20, ...props }: IconProps) {
+  return (
+    <Icon size={size} viewBox="0 0 24 24" {...props}>
+      <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" />
+      {[[13.5, 6.5], [17.5, 10.5], [8.5, 7.5], [6.5, 12.5]].map(([cx, cy]) => <circle key={cx} cx={cx} cy={cy} r="1.1" fill="currentColor" />)}
+    </Icon>
+  )
+}
+
+export function IconNavAssets({ size = 20, ...props }: IconProps) {
+  return <Icon size={size} viewBox="0 0 24 24" {...props}><rect x="3.5" y="3.5" width="6.5" height="6.5" rx="1.3" fill="none" stroke="currentColor" strokeWidth="1.5" /><rect x="14" y="3.5" width="6.5" height="6.5" rx="1.3" fill="none" stroke="currentColor" strokeWidth="1.5" /><rect x="3.5" y="14" width="6.5" height="6.5" rx="1.3" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="m17.25 13 4.25 4.25-4.25 4.25L13 17.25Z" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinejoin="round" /></Icon>
+}
+
+export function IconApplyVariable({ size = 16, ...props }: IconProps) {
+  return (
+    <svg {...props} width={size} height={size} viewBox="0 0 16 16" fill="none" aria-hidden="true">
+      <path d="M7.4 2.5a1.2 1.2 0 0 1 1.2 0l4 2.3a1.2 1.2 0 0 1 .6 1v4.5a1.2 1.2 0 0 1-.6 1l-4 2.3a1.2 1.2 0 0 1-1.2 0l-4-2.3a1.2 1.2 0 0 1-.6-1V5.8a1.2 1.2 0 0 1 .6-1l4-2.3Z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+      <circle cx="8" cy="8" r="1.4" stroke="currentColor" strokeWidth="1.2" />
+    </svg>
   )
 }

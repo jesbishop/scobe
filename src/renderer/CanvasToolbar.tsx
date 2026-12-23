@@ -1,11 +1,14 @@
+import { IconPicker } from './IconPicker'
 import { paintPreviewCss, type Paint } from '../shared/paint'
 import { createPortal } from 'react-dom'
 import { FillPicker } from './FillPicker'
-import { Undo2, Redo2 } from 'lucide-react'
+import { Palette, Undo2, Redo2 } from 'lucide-react'
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
-import { VectorLayerIcon, SearchIcon, ImageLayerIcon, SettingsOutlinedIcon, ViewListIcon, DrawIcon, ChangeHistoryIcon, ChatBubbleOutlineOutlinedIcon, CheckIcon, CircleOutlinedIcon, CloseIcon, CropSquareIcon, EastIcon, HorizontalRuleIcon, KeyboardArrowDownIcon, LanguageIcon, NearMeIcon, PanToolIcon, StarBorderIcon, StraightenIcon, TagIcon, TitleIcon, WidgetsOutlinedIcon, ZoomOutMapIcon } from './lucideIcons'
+import { VectorLayerIcon, SearchIcon, ImageLayerIcon, SettingsOutlinedIcon, ViewListIcon, DrawIcon, ChangeHistoryIcon, ChatBubbleOutlineOutlinedIcon, CheckIcon, CircleOutlinedIcon, CloseIcon, ColorizeOutlinedIcon, CropSquareIcon, EastIcon, HorizontalRuleIcon, KeyboardArrowDownIcon, LanguageIcon, NearMeIcon, PanToolIcon, StarBorderIcon, StraightenIcon, TagIcon, TitleIcon, WidgetsOutlinedIcon, ZoomOutMapIcon } from './lucideIcons'
 import type { BrushStyleId, DesignTool, ShapeKind, SwitchMode } from '../shared/types'
+import { DEV_MODE_EVENT, readDevMode } from './devModeStore'
+import { IS_WEB } from './platform'
 import { brushById, brushPreviewD, STRETCH_BRUSHES } from './drawBrushes'
 import { IconFigmaBrush, IconFigmaPen, IconFigmaPencil, IconCreateSvg, IconPaperShaders, IconSection, IconTextOnPath } from './icons'
 import { ChatComposer, type JevComposerProps } from './ChatView'
@@ -84,6 +87,7 @@ export function CanvasToolbar({
   onComposerSend,
   onSuggestion,
   showComposer = true,
+  forceComposerCollapsed = false,
   onChromeChange,
   inFileShaders,
   onSelectShader,
@@ -117,6 +121,7 @@ export function CanvasToolbar({
   onComposerSend: () => void
   onSuggestion?: (text: string) => void
   showComposer?: boolean
+  forceComposerCollapsed?: boolean
   onChromeChange?: () => void
   inFileShaders?: ShaderKind[]
   onSelectShader?: (kind: ShaderKind) => void
@@ -126,6 +131,12 @@ export function CanvasToolbar({
   onCreateSvg?: () => void
 }) {
   const [menu, setMenu] = useState<'shape' | 'cursor' | 'brushes' | 'text' | 'frame' | 'shaders' | 'widgets' | null>(null)
+  const [devMode, setDevMode] = useState(readDevMode)
+  useEffect(() => {
+    const sync = (event: Event) => setDevMode(Boolean((event as CustomEvent<{ on: boolean }>).detail?.on))
+    window.addEventListener(DEV_MODE_EVENT, sync)
+    return () => window.removeEventListener(DEV_MODE_EVENT, sync)
+  }, [])
   useLayoutEffect(() => {
     const host = root.current
     if (!host) return
@@ -161,6 +172,14 @@ export function CanvasToolbar({
   const [chatMenuOpen, setChatMenuOpen] = useState(false)
   const [composerFocused, setComposerFocused] = useState(false)
   const [composerVisible, setComposerVisible] = useState(true)
+  useEffect(()=>{if(showComposer)setComposerVisible(true)},[showComposer])
+  const composerBeforeHistory = useRef(true)
+  const wasHistory = useRef(false)
+  useEffect(() => {
+    if (forceComposerCollapsed && !wasHistory.current) { composerBeforeHistory.current = composerVisible; setComposerVisible(false) }
+    else if (!forceComposerCollapsed && wasHistory.current) setComposerVisible(composerBeforeHistory.current)
+    wasHistory.current = forceComposerCollapsed
+  }, [forceComposerCollapsed])
   const root = useRef<HTMLDivElement>(null)
   const prevModeRef = useRef(mode)
   const reduceMotion = useReducedMotion()
@@ -183,9 +202,9 @@ export function CanvasToolbar({
   const frameActive = tool === 'frame' || tool === 'section'
   const cursorActive = tool === 'pointer' || tool === 'hand' || tool === 'scale'
   const drawing = tool === 'pen' || tool === 'pencil' || tool === 'brush'
-  const toolset = mode === 'draw' ? 'draw' : mode === 'chat' ? 'chat' : 'design'
+  const toolset = mode === 'draw' ? 'draw' : mode === 'chat' ? 'chat' : devMode ? 'dev' : 'design'
   const hasComposerExtra = Boolean(composerExtra)
-  const composerOpen = showComposer && (composerVisible || hasComposerExtra)
+  const composerOpen = showComposer && (composerVisible || hasComposerExtra || (!forceComposerCollapsed && Boolean(jevComposer?.micOn)))
 
   useEffect(() => {
     prevModeRef.current = mode
@@ -302,6 +321,82 @@ export function CanvasToolbar({
                       </ToolButton>
                     ) : null}
                   </>
+                ) : toolset === 'dev' ? (
+                  <>
+                    <ToolButton
+                      active={tool === 'pointer' || tool === 'scale'}
+                      title="Move (V)"
+                      onClick={() => {
+                        onTool('pointer')
+                        setMenu(null)
+                      }}
+                    >
+                      <NearMeIcon sx={{ fontSize: 20 }} />
+                    </ToolButton>
+                    <ToolButton
+                      active={tool === 'eyedropper'}
+                      title="Color picker / eyedropper (I)"
+                      onClick={() => {
+                        onTool('eyedropper')
+                        setMenu(null)
+                      }}
+                    >
+                      <ColorizeOutlinedIcon sx={{ fontSize: 20 }} />
+                    </ToolButton>
+                    <ToolButton
+                      active={tool === 'measure'}
+                      title="Measure (Shift+R)"
+                      onClick={() => {
+                        onTool('measure')
+                        setMenu(null)
+                      }}
+                    >
+                      <StraightenIcon sx={{ fontSize: 20 }} />
+                    </ToolButton>
+                    {tool !== 'comment' && (
+                      <ToolButton
+                        active={false}
+                        title="Comments (C)"
+                        onClick={() => {
+                          onTool('comment')
+                          setMenu(null)
+                        }}
+                      >
+                        <ChatBubbleOutlineOutlinedIcon sx={{ fontSize: 20 }} />
+                      </ToolButton>
+                    )}
+                    <ToolButton
+                      active={tool === 'hand'}
+                      title="Hand (H)"
+                      onClick={() => {
+                        onTool('hand')
+                        setMenu(null)
+                      }}
+                    >
+                      <PanToolIcon sx={{ fontSize: 20 }} />
+                    </ToolButton>
+                    <span className="toolbar-dev-divider" aria-hidden />
+                    <ToolButton
+                      active={tool === 'section'}
+                      title="Section — mark ready for development"
+                      onClick={() => {
+                        onTool('section')
+                        setMenu(null)
+                      }}
+                    >
+                      <IconSection size={20} />
+                    </ToolButton>
+                    <ToolButton
+                      active={tool === 'frame'}
+                      title="Frame"
+                      onClick={() => {
+                        onTool('frame')
+                        setMenu(null)
+                      }}
+                    >
+                      <TagIcon sx={{ fontSize: 20 }} />
+                    </ToolButton>
+                  </>
                 ) : (
                   <>
                 <div className="tool-split">
@@ -404,7 +499,7 @@ export function CanvasToolbar({
                     </ToolbarFlyout>
                 </div>
 
-                {toolset === 'design' ? (
+                {toolset === 'design' && !IS_WEB ? (
                   <ToolButton active={tool === 'browser'} title="Browser" onClick={() => onTool('browser')}>
                     <LanguageIcon sx={{ fontSize: 20 }} />
                   </ToolButton>
@@ -503,14 +598,12 @@ export function CanvasToolbar({
                     </ToolbarFlyout>
                 </div>
 
-                <ToolButton active={tool === 'comment'} title="Comments" onClick={() => onTool('comment')}>
-                  <ChatBubbleOutlineOutlinedIcon sx={{ fontSize: 20 }} />
-                </ToolButton>
-                {toolset === 'design' ? (
-                  <ToolButton active={tool === 'measure'} title="Measure" onClick={() => onTool('measure')}>
-                    <StraightenIcon sx={{ fontSize: 20 }} />
+                {toolset === 'design' && tool !== 'comment' && (
+                  <ToolButton active={false} title="Comments" onClick={() => onTool('comment')}>
+                    <ChatBubbleOutlineOutlinedIcon sx={{ fontSize: 20 }} />
                   </ToolButton>
-                ) : null}
+                )}
+                {null}
                 <div className="tool-split">
                   <ToolButton active={menu === 'widgets'} title="Widgets" onClick={() => setMenu(value => value === 'widgets' ? null : 'widgets')}>
                     <WidgetsOutlinedIcon sx={{ fontSize: 20 }} />
@@ -558,6 +651,7 @@ export function CanvasToolbar({
             </AnimatePresence>
           </div>
           <div className="canvas-toolbar-end">
+
             {showComposer ? (
               <button
                 type="button"
@@ -588,8 +682,8 @@ export function CanvasToolbar({
               key="toolbar-composer"
               className="toolbar-composer-motion"
               initial={reduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
-              animate={reduceMotion ? { opacity: 1 } : { height: 'auto', opacity: 1 }}
-              exit={reduceMotion ? { opacity: 0 } : { height: 0, opacity: 0 }}
+              animate={reduceMotion ? { opacity: 1 } : { height: 'auto', opacity: 1, y: 0 }}
+              exit={reduceMotion ? { opacity: 0 } : { height: 0, opacity: 0, y: 12 }}
               transition={COMPOSER_TRANSITION}
               onUpdate={() => onChromeChange?.()}
             >
@@ -611,7 +705,7 @@ export function CanvasToolbar({
                       onSend={onComposerSend}
                       busy={composerBusy}
                       compact
-                      autoFocus={composerFocused}
+                      autoFocus={composerFocused || Boolean(jevComposer?.micOn)}
                       placeholder="Send follow-up"
                       jev={jevComposer}
                     />
@@ -656,7 +750,7 @@ function DrawStrokeBar({
   return (
     <div className="draw-stroke-bar">
       <button type="button" ref={colorButton} className="draw-color" title="Drawing color" aria-label="Drawing color" aria-expanded={Boolean(colorAnchor)} onMouseDown={event => event.stopPropagation()} onClick={() => setColorAnchor(value => value ? null : colorButton.current!.getBoundingClientRect())}><span style={{ background: paint ? paintPreviewCss(paint) : color }} /></button>
-      {colorAnchor && createPortal(<FillPicker above strokeMode opaque canvasHandles={false} anchor={colorAnchor} paint={paint || { type:'solid', color, opacity:1 }} onChange={next => { if (onPaint) onPaint(next); else if (next.type === 'solid') onColor(next.color) }} onClose={() => setColorAnchor(null)} />, document.body)}
+      {colorAnchor && createPortal(<FillPicker above={colorAnchor.top > window.innerHeight / 2} strokeMode opaque canvasHandles={false} anchor={colorAnchor} paint={paint || { type:'solid', color, opacity:1 }} onChange={next => { if (onPaint) onPaint(next); else if (next.type === 'solid') onColor(next.color) }} onClose={() => setColorAnchor(null)} />, document.body)}
       <div className="draw-weight" title="Weight">
         <SliderField
           icon={<StrokeWeightIcon />}
@@ -797,6 +891,7 @@ function WidgetGlyph({ name }: { name: string }) {
   return <Icon sx={{ fontSize: 16 }} />
 }
 function WidgetsMenu() {
+  const [iconsOpen, setIconsOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState('All')
   const [notice, setNotice] = useState('')
@@ -808,10 +903,11 @@ function WidgetsMenu() {
     try { localStorage.setItem(WIDGET_RECENTS_KEY, JSON.stringify(next)) } catch { /* Session history remains available. */ }
     setNotice(item + ' is coming soon.')
   }
+  if (iconsOpen) return <IconPicker onBack={() => setIconsOpen(false)} />
   return <>
     <div className="widgets-search"><SearchIcon sx={{ fontSize: 16 }} /><input aria-label="Search widgets" placeholder="Search" value={query} onChange={event => setQuery(event.target.value)} /><ImageLayerIcon sx={{ fontSize: 16 }} /></div>
     <div className="widgets-tabs" role="tablist" aria-label="Widget categories">{['All', 'Assets', 'Plugins & widgets'].map(item => <button type="button" role="tab" aria-selected={tab === item} className={tab === item ? 'is-on' : ''} key={item} onClick={() => { setTab(item); setNotice('') }}>{item}</button>)}</div>
-    <div className="widgets-list">{tab === 'Assets' ? <p className="widgets-empty">Your assets will appear here.</p> : groups.map(group => {
+    <div className="widgets-list">{tab !== 'Assets' && (!query || 'icons'.includes(query.toLowerCase())) && <section className="widgets-icon-section"><h3>Icon libraries</h3><button type="button" onClick={()=>setIconsOpen(true)}><span className="widgets-glyph"><VectorLayerIcon sx={{fontSize:16}}/></span><span>Icons</span><small>Browse collections</small></button></section>}{tab === 'Assets' ? <p className="widgets-empty">Your assets will appear here.</p> : groups.map(group => {
       const items = group.items.filter(item => item.toLowerCase().includes(query.toLowerCase()))
       return items.length ? <section key={group.title}><h3>{group.title}</h3>{items.map(item => <button type="button" key={item} onClick={() => choose(item)}><span className="widgets-glyph" aria-hidden><WidgetGlyph name={item} /></span><span>{item}</span><em>AI</em></button>)}</section> : null
     })}{tab !== 'Assets' && !groups.some(group => group.items.some(item => item.toLowerCase().includes(query.toLowerCase()))) && <p className="widgets-empty">No matching widgets.</p>}</div>

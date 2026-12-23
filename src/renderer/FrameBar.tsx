@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import { CenterFocusStrongIcon, FullscreenExitIcon, FullscreenIcon, GridOnIcon, KeyboardArrowDownIcon, PhotoCameraOutlinedIcon, StraightenIcon } from './lucideIcons'
 import { ALL_FRAME_PRESETS, DEVICE_PRESETS } from '../shared/framePresets'
 import { IconCode, IconDesktop, IconMenu, IconPhone, IconSparkle, IconTablet } from './icons'
@@ -55,6 +55,7 @@ export function FrameActionBar({
   onResize,
   snapshot,
   measure,
+  styleGuide,
   dock,
   onChromeChange
 }: {
@@ -85,6 +86,11 @@ export function FrameActionBar({
     onInspect: () => void
     onXray: () => void
   }
+  styleGuide?: {
+    busy: boolean
+    disabled?: boolean
+    onBuild: () => void
+  }
   dock?: {
     active: boolean
     onToggle: () => void
@@ -92,6 +98,7 @@ export function FrameActionBar({
   onChromeChange?: () => void
 }) {
   const [open, setOpen] = useState(false)
+  const [snapOpen, setSnapOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const skipRename = useRef(false)
@@ -103,8 +110,20 @@ export function FrameActionBar({
 
   useEffect(() => {
     setOpen(false)
+    setSnapOpen(false)
     setEditing(false)
   }, [id])
+
+  useEffect(() => {
+    if (!snapOpen) return
+    const onDown = (event: MouseEvent) => {
+      if (!(event.target as HTMLElement).closest?.('.frame-action-snapshot-wrap')) setSnapOpen(false)
+    }
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setSnapOpen(false) }
+    window.addEventListener('mousedown', onDown)
+    window.addEventListener('keydown', onKey)
+    return () => { window.removeEventListener('mousedown', onDown); window.removeEventListener('keydown', onKey) }
+  }, [snapOpen])
 
   useEffect(() => {
     if (!open) return
@@ -119,7 +138,7 @@ export function FrameActionBar({
     onChromeChange?.()
     const frame = requestAnimationFrame(() => onChromeChange?.())
     return () => cancelAnimationFrame(frame)
-  }, [open, anchor, onChromeChange])
+  }, [open, snapOpen, anchor, onChromeChange])
 
   if (!anchor || anchor.width < 8) return null
 
@@ -251,120 +270,67 @@ export function FrameActionBar({
             >
               <StraightenIcon sx={{ fontSize: 18 }} />
             </button>
-            {measure.active && (
-              <>
-                <button
-                  type="button"
-                  className={`frame-action-measure${measure.inspect ? ' is-on' : ''}`}
-                  title="Inspect"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={(event) => {
-                    event.preventDefault()
-                    event.stopPropagation()
-                    measure.onInspect()
-                  }}
-                >
-                  <CenterFocusStrongIcon sx={{ fontSize: 16 }} />
-                  <span>Inspect</span>
-                </button>
-                <button
-                  type="button"
-                  className={`frame-action-measure${measure.xray ? ' is-on' : ''}`}
-                  title="X-ray"
-                  onPointerDown={(event) => event.stopPropagation()}
-                  onClick={(event) => {
-                    event.preventDefault()
-                    event.stopPropagation()
-                    measure.onXray()
-                  }}
-                >
-                  <GridOnIcon sx={{ fontSize: 16 }} />
-                  <span>X-ray</span>
-                </button>
-              </>
-            )}
+          </>
+        )}
+        {styleGuide && (
+          <>
+            <span className="frame-action-divider" aria-hidden />
+            <button
+              type="button"
+              className={`frame-action-measure${styleGuide.busy ? ' is-on' : ''}`}
+              title="Build a style guide from this page, to the right of the browser"
+              disabled={styleGuide.busy || styleGuide.disabled}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={(event) => {
+                event.preventDefault()
+                event.stopPropagation()
+                styleGuide.onBuild()
+              }}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden><circle cx="13.5" cy="6.5" r=".8" fill="currentColor" stroke="none"/><circle cx="17.5" cy="10.5" r=".8" fill="currentColor" stroke="none"/><circle cx="8.5" cy="7.5" r=".8" fill="currentColor" stroke="none"/><circle cx="6.5" cy="12" r=".8" fill="currentColor" stroke="none"/><path d="M12 2a10 10 0 0 0 0 20c.9 0 1.5-.7 1.5-1.5 0-.4-.1-.7-.4-1-.3-.3-.5-.7-.5-1.1 0-.9.7-1.6 1.6-1.6H16a6 6 0 0 0 0-12h-4z"/></svg>
+              <span>{styleGuide.busy ? 'Reading…' : 'Style guide'}</span>
+            </button>
           </>
         )}
         {snapshot && (
           <>
             <span className="frame-action-divider" aria-hidden />
-            <button
-              type="button"
-              className={`frame-action-measure${snapshot.active ? ' is-on' : ''}`}
-              title={snapshot.active ? 'Snapshot — click an element, ↑ parent, ↓ child, Esc cancels' : 'Snapshot'}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.preventDefault()
-                event.stopPropagation()
-                snapshot.onToggle()
-              }}
-            >
-              <PhotoCameraOutlinedIcon sx={{ fontSize: 16 }} />
-              <span>Snapshot</span>
-            </button>
-            {snapshot.onCapturePage && (
+            <div className="frame-action-snapshot-wrap">
               <button
                 type="button"
-                className="frame-action-measure"
-                title="Capture page — snapshot the entire page, top to bottom"
+                className={`frame-action-measure${snapshot.active || snapOpen ? ' is-on' : ''}`}
+                title={snapshot.active ? 'Snapshot — click an element, ↑ parent, ↓ child, Esc cancels' : 'Snapshot'}
+                aria-haspopup="menu"
+                aria-expanded={snapOpen}
                 onPointerDown={(event) => event.stopPropagation()}
                 onClick={(event) => {
                   event.preventDefault()
                   event.stopPropagation()
-                  snapshot.onCapturePage?.()
+                  // While picking an element, the button cancels; otherwise it asks what to snapshot.
+                  if (snapshot.active) { snapshot.onToggle(); return }
+                  setSnapOpen((value) => !value)
                 }}
               >
-                <FullPageIcon />
-                <span>Capture page</span>
+                <PhotoCameraOutlinedIcon sx={{ fontSize: 16 }} />
+                <span>Snapshot</span>
+                {!snapshot.active && <KeyboardArrowDownIcon sx={{ fontSize: 16, opacity: 0.55 }} />}
               </button>
-            )}
+              {snapOpen && (
+                <div className="frame-action-menu frame-action-snapshot-menu" role="menu">
+                  <button type="button" role="menuitem" disabled={!snapshot.onCapturePage}
+                    onClick={() => { setSnapOpen(false); snapshot.onCapturePage?.() }}>
+                    <span>Snapshot page</span><em>Whole page</em>
+                  </button>
+                  <button type="button" role="menuitem"
+                    onClick={() => { setSnapOpen(false); snapshot.onToggle() }}>
+                    <span>Snapshot element</span><em>Click to pick</em>
+                  </button>
+                </div>
+              )}
+            </div>
           </>
         )}
-        {dock && (
-          <>
-            <span className="frame-action-divider" aria-hidden />
-            <button
-              type="button"
-              className={`frame-action-icon${dock.active ? ' is-on' : ''}`}
-              title={dock.active ? 'Close left panel' : 'Open on left'}
-              aria-label={dock.active ? 'Close left panel' : 'Open tab on left'}
-              aria-pressed={dock.active}
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.preventDefault()
-                event.stopPropagation()
-                dock.onToggle()
-              }}
-            >
-              {dock.active ? <FullscreenExitIcon sx={{ fontSize: 18 }} /> : <FullscreenIcon sx={{ fontSize: 18 }} />}
-            </button>
-          </>
-        )}
-        <span className="frame-action-divider" aria-hidden />
-        <button
-          type="button"
-          className="frame-action-icon"
-          title={onConvert ? 'Convert to design' : 'AI'}
-          disabled={!onConvert}
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.preventDefault()
-            event.stopPropagation()
-            onConvert?.()
-          }}
-        >
-          <IconSparkle />
-        </button>
-        <button type="button" className="frame-action-icon" title="Code" disabled>
-          <IconCode />
-        </button>
-        <button type="button" className="frame-action-icon" title="Menu" disabled>
-          <IconMenu />
-        </button>
       </div>
-      {snapshot?.active && (
-        <div className="frame-action-hint">Click anything on the page to paste it onto the canvas · ↑ parent · ↓ child · Esc · or Capture page for the whole page</div>
-      )}
     </div>
   )
 }

@@ -1,3 +1,5 @@
+import { roundedPolygonPath, polygonPoints, starPoints as canvasStarPoints } from '../shared/polygonGeometry'
+import { ellipseOutline } from '../shared/ellipseGeometry'
 import type { DesignNode, ExportFormat, ExportSetting } from '../shared/types'
 import { getNodePaints } from '../shared/paint'
 import { absoluteBounds, childIndexOf } from '../shared/layoutEngine'
@@ -128,8 +130,20 @@ function shapeMarkup(node: DesignNode, width: number, height: number, allNodes: 
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${shapeInner(node, width, height, allNodes)}</svg>`
 }
 
-function shapeInner(node: DesignNode, width: number, height: number, allNodes: DesignNode[]): string {
-  const fill = fillCss(node)
+export function shapeInner(node: DesignNode, width: number, height: number, allNodes: DesignNode[]): string {
+  if (node.visible === false) return ''
+  let fill = fillCss(node)
+  let gradientDef = ''
+  const paint = getNodePaints(node).find(p => p.visible !== false)
+  if (paint?.type === 'gradient') {
+    const id = 'gradient-'+node.id.replace(/[^a-zA-Z0-9_-]/g,'_')
+    const stops = paint.stops.map(stop => `<stop offset="${stop.position*100}%" stop-color="${escapeXml(stop.color)}" stop-opacity="${stop.opacity*paint.opacity}" />`).join('')
+    const angle = (paint.angle ?? 0)*Math.PI/180
+    gradientDef = paint.gradientKind === 'radial'
+      ? `<radialGradient id="${id}">${stops}</radialGradient>`
+      : `<linearGradient id="${id}" x1="${50-Math.cos(angle)*50}%" y1="${50-Math.sin(angle)*50}%" x2="${50+Math.cos(angle)*50}%" y2="${50+Math.sin(angle)*50}%">${stops}</linearGradient>`
+    fill = 'url(#'+id+')'
+  }
   const stroke = strokeAttrs(node)
   const opacity = node.opacity ?? 1
   const radii = clampCornerRadii(resolveCornerRadii(node), width, height)
@@ -144,17 +158,18 @@ function shapeInner(node: DesignNode, width: number, height: number, allNodes: D
 
   let body = ''
   if (node.type === 'ellipse') {
-    body = `<ellipse cx="${width / 2}" cy="${height / 2}" rx="${width / 2}" ry="${height / 2}" fill="${escapeXml(fill)}" ${stroke} />`
+    body = `<path d="${ellipseOutline(node,width,height).d}" fill-rule="evenodd" fill="${escapeXml(fill)}" ${stroke} />`
   } else if (node.type === 'polygon') {
-    body = `<polygon points="${width / 2},0 ${width},${height} 0,${height}" fill="${escapeXml(fill)}" ${stroke} />`
+    body = `<path d="${roundedPolygonPath(polygonPoints(width,height,node.polygonCount ?? 3),node.radius || 0)}" fill="${escapeXml(fill)}" ${stroke} />`
   } else if (node.type === 'star') {
-    body = `<polygon points="${starPoints(width, height)}" fill="${escapeXml(fill)}" ${stroke} />`
+    body = `<path d="${roundedPolygonPath(canvasStarPoints(width,height,node.starCount ?? 5,node.starRatio ?? .382),node.radius || 0)}" fill="${escapeXml(fill)}" ${stroke} />`
   } else if (node.type === 'line' || node.type === 'arrow') {
     const color = escapeXml(withAlpha(toHex(node.stroke || node.fill, '#1A1A1A'), node.strokeOpacity ?? 1))
     body = `<line x1="0" y1="${height / 2}" x2="${width}" y2="${height / 2}" stroke="${color}" stroke-width="${node.strokeWidth || 2}" />`
   } else if (node.type === 'text') {
     const size = node.fontSize || 12
-    const family = escapeXml(node.fontFamily || 'Inter')
+    // SVGs drawn as images can't see web fonts, so fall back to a sans rather than the default serif.
+    const family = escapeXml(`'${node.fontFamily || 'Inter'}', system-ui, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif`)
     const weight = node.fontWeight || 400
     const color = escapeXml(withAlpha(toHex(node.fill, '#000000'), node.fillOpacity ?? 1))
     const align = node.textAlign || 'left'
@@ -236,7 +251,7 @@ function shapeInner(node: DesignNode, width: number, height: number, allNodes: D
     : layerBlur > 0
       ? `filter="url(#bl-${escapeXml(node.id)})"`
       : ''
-  const defs = filters.length ? `<defs>${filters.join('')}</defs>` : ''
+  const defs = filters.length || gradientDef ? `<defs>${gradientDef}${filters.join('')}</defs>` : ''
   return `${defs}<g opacity="${opacity}" ${filterAttr}>${body}</g>`
 }
 
@@ -458,6 +473,7 @@ export async function renderPageThumbnailDataUrl(
     maxEdge?: number
     theme?: 'light' | 'dark'
     pageFill?: string
+    frameId?: string
   }
 ): Promise<string | null> {
   const maxEdge = options?.maxEdge ?? 1600
@@ -465,18 +481,34 @@ export async function renderPageThumbnailDataUrl(
   const pageFill =
     options?.pageFill || (theme === 'dark' ? '#2c2c2c' : '#eeeeee')
 
-  const pageNodes = nodes.filter((node) => (node.pageId || 'page-1') === pageId)
+  const chosenFrame = options?.frameId ? nodes.find(node => node.id === options.frameId && node.type === 'frame') : undefined
+  let pageNodes = nodes.filter((node) => (node.pageId || 'page-1') === (chosenFrame?.pageId || pageId))
+  if (chosenFrame) {
+    // Capture the complete subtree, including children inheriting their frame's page.
+    const children = childIndexOf(nodes)
+    const subtree: DesignNode[] = []
+    const pending = [chosenFrame]
+    const seen = new Set<string>()
+    while (pending.length) {
+      const node = pending.pop()!
+      if (seen.has(node.id)) continue
+      seen.add(node.id)
+      subtree.push(node)
+      pending.push(...(children.get(node.id) || []))
+    }
+    pageNodes = subtree
+  }
   const roots = pageNodes.filter(
     (node) => !node.parentId && node.type !== 'comment' && node.visible !== false
   )
-  if (!roots.length) return null
+  if (!roots.length && !chosenFrame) return null
 
   const frames = roots.filter((node) => node.type === 'frame')
   const sections = roots.filter((node) => node.type === 'section')
   const pool = frames.length ? frames : sections.length ? sections : roots
 
   // Always frame the single largest artboard so the thumb shows main content clearly.
-  const target = [...pool].sort(
+  const target = chosenFrame || [...pool].sort(
     (a, b) =>
       Math.max(1, b.width || 1) * Math.max(1, b.height || 1) -
       Math.max(1, a.width || 1) * Math.max(1, a.height || 1)

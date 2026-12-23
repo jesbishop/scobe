@@ -1,9 +1,38 @@
+import { HomeSettings } from './HomeSettings'
+import { ThemesPopover } from './ThemePicker'
+import { Archive, Settings, Users, Folder, File as IconFile } from 'lucide-react'
+import { InviteMembersCard, InviteMembersDialog } from './InviteMembers'
+import { HomeWelcome } from './HomeWelcome'
+import { HomeToolbar, GRID_COLUMNS, type GridSize, type HomeFilter } from './HomeToolbar'
+import { OPEN_CLOUD_ACCOUNT } from './CloudAccount'
+import {RulerGuidesPanel} from './RulerGuidesPanel'
+import {useRulerGuides} from './rulerGuideStore'
+import {CanvasViewMenu} from './CanvasViewMenu'
+import type {ComponentLibraryFile} from './componentLibrary'
+import type {ClosedFileSummary} from './closedFiles'
+import {loadClosedFile} from './closedFiles'
+import {OPEN_WORKSPACE_SEARCH} from './RepositoryPages'
+import { ComponentAssets } from './ComponentAssets'
+import { DesignSystemPanel } from './DesignSystemPanel'
+import { DevModePanel } from './DevModePanel'
+import { readDevMode, writeDevMode, DEV_MODE_EVENT } from './devModeStore'
+import { LayerThumbnail } from './LayerThumbnail'
+import { ArrowLeft, ArrowRight, RotateCw, Globe, Eye as LayerImagesIcon, EyeOff as LayerImagesOffIcon, Component, Diamond } from 'lucide-react'
+import { GripVertical, Pin } from 'lucide-react'
+import { UserRound as LuUserRound, MoreHorizontal as LuMoreHorizontal, ArrowUpDown as LuArrowUpDown, Check as LuCheck, Copy as LuCopy, Archive as LuArchive, ArchiveRestore as LuArchiveRestore, Trash2 as LuTrash2, X as LuX } from 'lucide-react'
+import { FileMenuItems } from './HomeFileMenu'
+import { IS_WEB } from './platform'
+import { GetSnapshotDialog } from './GetSnapshotDialog'
+import { PLACEHOLDER_COVERS, placeholderCover } from './placeholderCovers'
+import { Compass as LuCompass, Home as LuHome, Clock as LuClock, Star as LuStar, ChevronDown as LuChevronDown, ChevronRight as LuChevronRight, ChevronsUpDown as LuChevronsUpDown, Plus as LuPlus, Search as LuSearch, LayoutGrid as LuLayoutGrid, List as LuList, Pin as LuPin, Sparkles as LuSparkles, Frame as LuFrame, LayoutTemplate as LuLayoutTemplate } from 'lucide-react'
 import { createPortal } from 'react-dom'
-import { useEffect, useRef, useState, type ComponentType, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
-import { TokensPanel } from './TokensPanel'
+import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { VariablesPanel } from './VariablesPanel'
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react'
 import { PhotoCameraOutlinedIcon, StraightenIcon, CenterFocusStrongIcon, GridOnIcon, AccessTimeIcon, AddIcon, ArrowForwardIcon, ChangeHistoryIcon, ChatBubbleOutlineOutlinedIcon, CheckIcon, CircleOutlinedIcon, CloseIcon, CropSquareIcon, DescriptionOutlinedIcon, DrawIcon, EastIcon, FrameIcon, FullscreenExitIcon, FullscreenIcon, HorizontalRuleIcon, ImageLayerIcon, Inventory2OutlinedIcon, KeyboardArrowDownIcon, LanguageIcon, MoreHorizIcon, SearchIcon, SettingsOutlinedIcon, StarBorderIcon, TitleIcon, VectorLayerIcon, ViewListIcon, ViewModuleIcon, WidgetsOutlinedIcon } from './lucideIcons'
 import type { BrowserFrame, DesignNode, DesignPage, DesignTool, InspectInfo } from '../shared/types'
+import type { LayerDropTarget } from '../shared/layerMove'
+import type { HistorySource } from './designHistory'
 import { CURRENT_USER } from '../shared/comments'
 import type { FramePreset } from '../shared/framePresets'
 import { DesignInspector } from './DesignInspector'
@@ -13,6 +42,7 @@ import { ShapeCaptureOverlay } from './shapeCapture'
 import { stepNumberInput } from './numberArrowKeys'
 import { TabFavicon } from './tabFavicon'
 import { ConnectAgentModal } from './ConnectAgentModal'
+import { LayerTree } from './LayerTree'
 import { TabsOpenPopup } from './TabsOpenPopup'
 import { UrlOmnibox } from './UrlOmnibox'
 import { recordVisit } from './urlHistory'
@@ -31,10 +61,13 @@ import {
   IconClose,
   IconCodingAgents,
   IconHome,
+  VantaLogo,
   IconMoon,
   IconNavChat,
   IconNavFile,
   IconNavSearch,
+  IconNavAssets,
+  IconNavDesignSystem,
   IconNavTabs,
   IconNavVariables,
   IconPlus,
@@ -44,13 +77,14 @@ import {
   IconTextOnPath,
   type IconProps
 } from './icons'
-import { fileHasThemeThumbnail, fileThumbnailUrl } from './fileThumb'
+import { fileThumbnailUrl } from './fileThumb'
 
-export type RailTab = 'file' | 'chat' | 'search' | 'coding-agents' | 'tabs' | 'variables'
+export type RailTab = 'file' | 'chat' | 'search' | 'coding-agents' | 'assets' | 'tabs' | 'variables' | 'design-system'
 
 export type ProjectFile = {
   id: string
   name: string
+  folder?: string
   editedAt?: number
   thumbnailUrl?: string
   thumbnailDarkUrl?: string
@@ -61,10 +95,16 @@ export type LayerItem = {
   kind: 'frame' | 'rect' | 'ellipse' | 'line' | 'arrow' | 'polygon' | 'star' | 'path' | 'text' | 'comment' | 'widget' | 'browser' | 'section' | 'image'
   name: string
   selected: boolean
+  previewNode?: DesignNode
+  previewNodes?: DesignNode[]
   textOnPath?: boolean
   /** Image layer holding live SVG (icons from Snapshot / Create SVG) — shown as a vector. */
   vector?: boolean
   depth?: number
+  /** Design parent (frame/section) for nested layers. */
+  parentId?: string | null
+  /** Frames and sections accept dropped layers. */
+  container?: boolean
   hidden?: boolean
   locked?: boolean
 }
@@ -78,9 +118,9 @@ const AGENT_FS_SPRING = { type: 'spring' as const, stiffness: 420, damping: 36, 
 const SECTION_SWITCH_SPRING = { type: 'spring' as const, stiffness: 520, damping: 40, mass: 0.72 }
 /** Fast crossfade for rail sections — avoids waiting on exit + per-frame layout sync. */
 const SECTION_SWITCH_QUICK = { duration: 0.14, ease: [0.22, 1, 0.36, 1] as const }
-const RAIL_ORDER: RailTab[] = ['file', 'chat', 'search', 'coding-agents', 'tabs', 'variables']
+const RAIL_ORDER: RailTab[] = ['file', 'chat', 'search', 'coding-agents', 'assets', 'tabs', 'variables', 'design-system']
 const AGENT_RAIL_WIDTH = 36
-const LEFT_RAIL_WIDTH = 72
+const LEFT_RAIL_WIDTH = 60
 
 function measureWorkspaceFillWidth(rightInset = 0) {
   if (typeof window === 'undefined') return 960
@@ -219,7 +259,6 @@ const LAYER_ICONS: Record<LayerItem['kind'], typeof FrameIcon | typeof IconSecti
 
 const RAIL: Array<{ id: RailTab; label: ReactNode; icon: ComponentType<IconProps> | (() => ReactNode); wide?: boolean }> = [
   { id: 'file', label: 'File', icon: IconNavFile },
-  { id: 'chat', label: 'Chat', icon: IconNavChat },
   { id: 'search', label: 'Search', icon: IconNavSearch },
   {
     id: 'coding-agents',
@@ -233,14 +272,28 @@ const RAIL: Array<{ id: RailTab; label: ReactNode; icon: ComponentType<IconProps
     icon: IconCodingAgents,
     wide: true
   },
+  { id: 'assets', label: 'Assets', icon: IconNavAssets },
   { id: 'tabs', label: 'Tabs', icon: IconNavTabs },
-  { id: 'variables', label: 'Tokens', icon: IconNavVariables }
+  {
+    id: 'design-system',
+    label: (
+      <>
+        Design
+        <br />
+        system
+      </>
+    ),
+    icon: IconNavDesignSystem,
+    wide: true
+  }
 ]
 
 export function FileTabs({
   files,
   activeId,
   newTabActive = false,
+  closedFiles = [],
+  onReopen,
   onHome,
   onSelect,
   onClose,
@@ -251,6 +304,8 @@ export function FileTabs({
   files: ProjectFile[]
   activeId: string
   newTabActive?: boolean
+  closedFiles?: ClosedFileSummary[]
+  onReopen?: (id:string)=>void|Promise<void>
   onHome: () => void
   onSelect: (id: string) => void
   onClose: (id: string) => void
@@ -260,6 +315,10 @@ export function FileTabs({
 }) {
   const [editingId, setEditingId] = useState<string | null>(null)
   const skipRename = useRef(false)
+  const [getSnapshot,setGetSnapshot]=useState(false)
+  const recent=closedFiles.filter(item=>!files.some(f=>f.id===item.id))
+  useEffect(()=>{const key=(e:KeyboardEvent)=>{if(!(e.ctrlKey||e.metaKey)||!e.shiftKey)return;if(e.key.toLowerCase()==='t'&&recent[0]&&onReopen){e.preventDefault();e.stopImmediatePropagation();void Promise.resolve(onReopen(recent[0].id)).catch(()=>{})}};window.addEventListener('keydown',key,true);return()=>window.removeEventListener('keydown',key,true)},[recent[0]?.id,onReopen])
+
 
   const commitTabRename = (id: string, value: string, currentName: string) => {
     if (skipRename.current) {
@@ -274,14 +333,13 @@ export function FileTabs({
 
   return (
     <header className="file-tabs">
-      <button
-        type="button"
-        className={`file-tab home-tab${activeId === '' && !newTabActive ? ' is-home' : ''}`}
-        title="Recents"
-        onClick={onHome}
-      >
-        <IconHome size={18} />
-      </button>
+      {activeId === '' && !newTabActive ? (
+        <div className="home-titlebar-profile"><button type="button" className="home-titlebar-logo" title="Scobe home" aria-label="Scobe home" aria-current="page" onClick={onHome}><VantaLogo height={13}/></button><button type="button" className="home-titlebar-search" title="Search" aria-label="Search files, folders, layers and history" onClick={()=>{window.dispatchEvent(new CustomEvent(OPEN_WORKSPACE_SEARCH,{detail:'All'}))}}><LuSearch size={15} strokeWidth={2}/></button></div>
+      ) : (
+        <button type="button" className="file-tab home-tab" title="Recents" onClick={onHome}>
+          <IconHome size={18} />
+        </button>
+      )}
       <div className="file-tabs-list">
         {files.map((file) => (
           <div
@@ -368,7 +426,51 @@ export function FileTabs({
           <IconPlus size={18} />
         </button>
       </div>
+      <span className="titlebar-window-divider" aria-hidden="true"/>
+      {/* The browser version has no window buttons here; this spot offers the desktop app instead. */}
+      {IS_WEB && <button type="button" className="titlebar-get-snapshot" onClick={() => setGetSnapshot(true)}>Get Snapshot</button>}
+      {getSnapshot && <GetSnapshotDialog onClose={() => setGetSnapshot(false)} />}
+      {/* On Home the logo sits at the top left instead. */}
+      {!(activeId === '' && !newTabActive) && <VantaLogo plain height={12} className="titlebar-scobe-logo titlebar-history-logo"/>}
     </header>
+  )
+}
+
+function WorkspaceRail({ tab, onTab, theme, onToggleTheme, canOpenFile = true, showTabs = false }: {
+  tab: RailTab
+  onTab: (tab: RailTab) => void
+  theme: 'light' | 'dark'
+  onToggleTheme: () => void
+  canOpenFile?: boolean
+  showTabs?: boolean
+}) {
+  const themesButton = useRef<HTMLButtonElement>(null)
+  const [themesOpen, setThemesOpen] = useState(false)
+  return (
+    <nav aria-label="Sidebar navigation" className="leftbar-rail">
+      <div className="leftbar-rail-top">
+        {RAIL.filter(item => item.id !== 'coding-agents' && (showTabs || item.id !== 'tabs')).map(item => {
+          const Icon = item.icon
+          const label = item.id === 'file' ? 'Files' : item.id === 'design-system' ? 'Design system' : String(item.label)
+          return (
+            <button key={item.id} type="button" data-rail-tooltip={label} aria-label={label}
+              aria-pressed={tab === item.id || (tab === 'variables' && item.id === 'design-system')}
+              disabled={!canOpenFile && item.id !== 'file' && item.id !== 'search'}
+              className={`rail-item${tab === item.id || (tab === 'variables' && item.id === 'design-system') ? ' active' : ''}`}
+              onClick={() => onTab(item.id)}>
+              <span className="rail-icon"><Icon size={16} /></span>
+            </button>
+          )
+        })}
+      </div>
+      {/* Themes: opens a card with Light / Dark / System and every theme style. */}
+      <button ref={themesButton} type="button" className={`rail-theme rail-themes${themesOpen ? ' is-open' : ''}`} data-rail-tooltip={themesOpen ? undefined : 'Themes'} aria-label="Themes"
+        aria-haspopup="dialog" aria-expanded={themesOpen} onClick={() => setThemesOpen(open => !open)}>
+        {/* The old light/dark toggle icon: a moon in light mode, a sun in dark. */}
+        <span className="rail-icon">{theme === 'dark' ? <IconSun /> : <IconMoon />}</span>
+      </button>
+      {themesOpen && themesButton.current && <ThemesPopover anchor={themesButton.current} theme={theme} onClose={() => setThemesOpen(false)} />}
+    </nav>
   )
 }
 
@@ -386,7 +488,15 @@ export function LeftSidebar({
   chats,
   activeChatId,
   onSelectChat,
+  onTogglePinChat,
+  onMoveChat,
   onNewChat,
+  chatPane,
+  chatContent,
+  onChatPane,
+  canvasHistory = [],
+  onRestoreHistory,
+  onSearchLayers,
   pages,
   activePageId,
   pageQuery,
@@ -394,12 +504,23 @@ export function LeftSidebar({
   onSelectPage,
   onAddPage,
   onRenamePage,
+  onPageAction,
   layers,
+  variableFileId = 'default',
+  onApplyVariable,
+  hasCanvasSelection = false,
+  onApplyDesignStyle,
+  onApplyVariableMode,
+  componentNodes = [],
+  onOpenRepository,
+  onInsertComponent,
   onSelectLayer,
+  onHoverLayer,
   onRenameLayer,
   onOpenLayerMenu,
   onToggleLayerVisible,
   onToggleLayerLock,
+  onMoveLayers,
   onCollapseLayersToken = 0,
   panelOpen,
   panelWidth,
@@ -462,10 +583,18 @@ export function LeftSidebar({
   onFocusWindow: (id: string) => void
   onActivateTab: (windowId: string, tabId: string) => void
   onCloseTab: (windowId: string, tabId: string) => void
-  chats: Array<{ id: string; title: string; prompt: string }>
+  chats: Array<{ id: string; title: string; prompt: string; pinned?: boolean }>
   activeChatId: string
   onSelectChat: (id: string) => void
+  onTogglePinChat: (id: string) => void
+  onMoveChat: (sourceId: string, targetId: string | null, after: boolean, pinned: boolean) => void
   onNewChat: () => void
+  chatPane: 'chat' | 'history'
+  chatContent?: ReactNode
+  onChatPane: (pane: 'chat' | 'history') => void
+  canvasHistory?: CanvasHistoryItem[]
+  onRestoreHistory?: (id: string) => void
+  onSearchLayers?: () => void
   pages: DesignPage[]
   activePageId: string
   pageQuery: string
@@ -473,12 +602,23 @@ export function LeftSidebar({
   onSelectPage: (id: string) => void
   onAddPage: () => void
   onRenamePage: (id: string, name: string) => void
+  onPageAction?: (ids: string[], action: 'copy-link' | 'duplicate' | 'delete' | 'up' | 'down' | 'top' | 'bottom') => void
   layers: LayerItem[]
+  variableFileId?: string
+  onApplyVariable?: (id:string,field:string)=>void
+  hasCanvasSelection?: boolean
+  onApplyDesignStyle?: (style: import('./styleStore').FileStyle) => void
+  onApplyVariableMode?: (collectionId:string,modeId:string)=>void
+  componentNodes?: DesignNode[]
+  onOpenRepository?: (repo: import('../main/repositoryRunner').RepositoryInput | null) => Promise<void>
+  onInsertComponent?: (id:string,sourceFile?:ComponentLibraryFile)=>void
   onSelectLayer: (id: string, kind: LayerItem['kind']) => void
+  onHoverLayer?: (id: string | null) => void
   onRenameLayer: (id: string, name: string) => void
   onOpenLayerMenu?: (id: string, kind: LayerItem['kind'], rect: DOMRect) => void
   onToggleLayerVisible?: (id: string) => void
   onToggleLayerLock?: (id: string) => void
+  onMoveLayers?: (ids: string[], target: LayerDropTarget) => void
   onCollapseLayersToken?: number
   panelOpen: boolean
   panelWidth: number
@@ -526,8 +666,6 @@ export function LeftSidebar({
   const dockedTabSidebar = Boolean(dockedTab && tab === 'tabs')
   const leftBrowserSidebar = codingSidebar || dockedTabSidebar
   const hasOpenTabs = browsers.some((frame) => frame.tabs.length > 0)
-  const tabsPopupPending = tabsPopup && !hasOpenTabs
-  const codingPopupPending = codingPopup && !codingActive
   const sideBrowserCount = sideBrowsers.length
 
   // Never leave the Tabs rail empty — jump back to File when the last tab is gone.
@@ -590,9 +728,15 @@ export function LeftSidebar({
     ? `tabs-dock-${dockedTab?.tabId || 'tab'}`
     : tab === 'coding-agents' && codingActive
       ? `agent-${codingActive.id}`
-      : tab
+      : tab === 'variables' || tab === 'design-system' ? 'design-system-views' : tab
   const sectionTransition = reduceMotion ? { duration: 0.01 } : SECTION_SWITCH_QUICK
+  const [chatSearchOpen, setChatSearchOpen] = useState(false)
+  const [chatSearch, setChatSearch] = useState('')
+  const [draggingChat, setDraggingChat] = useState<string | null>(null)
+  const [chatDrop, setChatDrop] = useState<{ id: string; after: boolean } | null>(null)
+  const visibleChats = chats.filter(chat => !chatSearch.trim() || (chat.title + ' ' + chat.prompt).toLowerCase().includes(chatSearch.trim().toLowerCase()))
   const rightInset = codingFullscreen || !rightOpen ? 0 : rightWidth
+  const [browserPanelLimit, setBrowserPanelLimit] = useState(268)
   const [fillPanelW, setFillPanelW] = useState(() => measureWorkspaceFillWidth(rightInset))
   const openRef = useRef(panelOpen)
   const fsRef = useRef(codingFullscreen)
@@ -624,7 +768,14 @@ export function LeftSidebar({
   const paneCount = 1 + sideBrowserCount
 
   useEffect(() => {
-    const update = () => setFillPanelW(measureWorkspaceFillWidth(rightInset))
+    // Full screen runs from the left rail to the very edge of the window (the canvas column can stop
+    // short of it, e.g. beside a collapsed right sidebar); otherwise fill the canvas column.
+    const update = () => {
+      if (codingFullscreen && !showSideBrowsers) {
+        const railRight = document.querySelector('.slim-leftbar .leftbar-rail')?.getBoundingClientRect().right ?? LEFT_RAIL_WIDTH
+        setFillPanelW(Math.max(640, Math.floor(window.innerWidth - railRight)))
+      } else setFillPanelW(measureWorkspaceFillWidth(rightInset))
+    }
     update()
     window.addEventListener('resize', update)
     const canvas = document.querySelector('.canvas')
@@ -636,6 +787,19 @@ export function LeftSidebar({
     }
   }, [rightInset, showSideBrowsers, codingFullscreen, panelOpen, sideBrowserCount])
 
+  useLayoutEffect(() => {
+    const measure = () => {
+      const toolbar = document.querySelector('.canvas-toolbar-stack')?.getBoundingClientRect()
+      const rail = document.querySelector('.slim-leftbar .leftbar-rail')?.getBoundingClientRect()
+      const railRight = rail?.right || 0
+      const edge = toolbar?.left ?? (window.innerWidth - 640) / 2
+      setBrowserPanelLimit(Math.max(44, Math.floor(edge - railRight - AGENT_RAIL_WIDTH - 16)))
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [leftBrowserSidebar, panelOpen, codingFullscreen])
+  const boundedPanelWidth = leftBrowserSidebar && !codingFullscreen && !showSideBrowsers ? Math.min(panelWidth, browserPanelLimit) : panelWidth
   const railW = showAgentRail ? AGENT_RAIL_WIDTH : 0
   // Multi-pane fills the workspace (to the right sidebar / window edge) and splits evenly.
   const dualFillW = Math.max(railW + 640, fillPanelW)
@@ -645,11 +809,11 @@ export function LeftSidebar({
     ? dualContentW - sideW * sideBrowserCount
     : codingFullscreen
       ? Math.max(320, fillPanelW - railW)
-      : panelWidth
+      : boundedPanelWidth
   const targetPanelWidth = showPanel
     ? showSideBrowsers || codingFullscreen
       ? dualFillW
-      : panelWidth + railW
+      : boundedPanelWidth + railW
     : 0
   // Snap multi-pane width so side browsers aren't clipped while the panel is still narrow.
   const dualPane = showSideBrowsers || codingFullscreen
@@ -661,63 +825,14 @@ export function LeftSidebar({
 
   return (
     <aside
-      className={`leftbar${leftBrowserSidebar ? ' has-coding-agent' : ''}${codingFullscreen ? ' has-agent-full' : ''}${panelOpen ? '' : ' is-panel-collapsed'}`}
+      className={`leftbar slim-leftbar${leftBrowserSidebar ? ' has-coding-agent' : ''}${codingFullscreen ? ' has-agent-full' : ''}${panelOpen ? '' : ' is-panel-collapsed'}`}
     >
-      <nav className="leftbar-rail">
-        <div className="leftbar-rail-top">
-          {RAIL.filter((item) => item.id !== 'coding-agents').map((item) => {
-            const Icon = item.icon
-            const railActive =
-              item.id === 'tabs'
-                ? tab === 'tabs' || tabsPopupPending
-                : item.id === 'coding-agents'
-                  ? tab === 'coding-agents' || codingPopupPending
-                  : tab === item.id && !tabsPopupPending && !codingPopupPending
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`rail-item${railActive ? ' active' : ''}${item.wide ? ' wide-label' : ''}${item.id === 'variables' ? ' rail-item-after-sep' : ''}`}
-                onClick={() => {
-                  if (item.id === 'coding-agents') {
-                    // Gate first: MCP connect UI. Agent browser only after setup Done.
-                    onTab('coding-agents')
-                    onCodingPopup(false)
-                    return
-                  }
-                  if (item.id === 'tabs') {
-                    if (tab === 'tabs' && dockedTab) {
-                      onUndockTab()
-                      return
-                    }
-                    if (!hasOpenTabs) {
-                      // Keep the current panel underneath — never show a blank Tabs section.
-                      onTabsPopup(true)
-                      return
-                    }
-                    onTab('tabs')
-                    return
-                  }
-                  onTab(item.id)
-                }}
-              >
-                <span className="rail-icon">
-                  <Icon />
-                </span>
-                <span className="rail-label">{item.label}</span>
-              </button>
-            )
-          })}
-        </div>
-        <button
-          type="button"
-          className="rail-theme"
-          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-          onClick={onToggleTheme}
-        >
-          <span className="rail-icon">{theme === 'dark' ? <IconSun /> : <IconMoon />}</span>
-        </button>
-      </nav>
+      <WorkspaceRail showTabs={!IS_WEB} tab={tab} theme={theme} onToggleTheme={onToggleTheme}
+        onTab={next => {
+          if (next === 'tabs' && !hasOpenTabs && !dockedTab) onTabsPopup(true)
+          else onTab(next)
+        }}
+      />
       <motion.div
         className={
           showPanel
@@ -730,7 +845,7 @@ export function LeftSidebar({
           opacity: showPanel ? 1 : 0
         }}
         transition={panelTransition}
-        style={{ pointerEvents: showPanel ? 'auto' : 'none' }}
+        style={{ pointerEvents: showPanel ? 'auto' : 'none', maxWidth: leftBrowserSidebar && !codingFullscreen && !showSideBrowsers ? browserPanelLimit + railW : undefined }}
         onAnimationComplete={notifyLayout}
       >
         <motion.div
@@ -757,6 +872,7 @@ export function LeftSidebar({
               <div className="leftbar-filename">
                 <FileNameField name={fileName} onRename={onRenameFile} variant="header" />
               </div>
+              {tab === 'chat' && <button type="button" className="chat-sidebar-search-toggle" aria-label="Search chats" title="Search chats" aria-expanded={chatSearchOpen} onClick={() => { setChatSearchOpen(value => !value); setChatSearch('') }}><SearchIcon size={16} /></button>}
               <SidebarUiToggle side="left" expanded iconSize={18} onClick={onTogglePanel} />
             </motion.div>
           ) : null}
@@ -772,68 +888,64 @@ export function LeftSidebar({
             transition={sectionTransition}
             onAnimationComplete={notifyLayout}
           >
+        {tab === 'assets' && <ComponentAssets fileId={variableFileId} fileName={fileName} nodes={componentNodes} onInsert={onInsertComponent}/>}
         {tab === 'file' && (
           <div className="leftbar-body pages-layers">
             <PagesLayers
               pages={pages}
               activePageId={activePageId}
+              onSearchLayers={onSearchLayers}
               pageQuery={pageQuery}
               onPageQuery={onPageQuery}
               onSelectPage={onSelectPage}
               onAddPage={onAddPage}
               onRenamePage={onRenamePage}
+              onPageAction={onPageAction}
               layers={layers}
               onSelectLayer={onSelectLayer}
+              onHoverLayer={onHoverLayer}
               onRenameLayer={onRenameLayer}
               onOpenLayerMenu={onOpenLayerMenu}
               onToggleLayerVisible={onToggleLayerVisible}
               onToggleLayerLock={onToggleLayerLock}
+              onMoveLayers={onMoveLayers}
               collapseToken={onCollapseLayersToken}
             />
           </div>
         )}
-        {tab === 'chat' && (
+        {tab === 'chat' && chatContent}
+        {tab === 'chat' && !chatContent && (
           <div className="leftbar-chat-list">
-            <div className="chat-list-head">
-              <span>Recents</span>
-              <button type="button" title="New chat" onClick={onNewChat}>
-                <AddIcon sx={{ fontSize: 18 }} />
-              </button>
-            </div>
-            <div className="chat-list">
-              {chats.map((chat) => (
-                <button
-                  key={chat.id}
-                  type="button"
-                  className={chat.id === activeChatId ? 'chat-list-item is-active' : 'chat-list-item'}
-                  onClick={() => onSelectChat(chat.id)}
-                >
-                  <span
-                    className="chat-list-avatar"
-                    style={{ background: CURRENT_USER.color }}
-                    aria-hidden="true"
-                  >
-                    {CURRENT_USER.avatarUrl ? (
-                      <img src={CURRENT_USER.avatarUrl} alt="" />
-                    ) : (
-                      CURRENT_USER.initial
-                    )}
-                  </span>
-                  <span className="chat-list-copy">
-                    <span className="chat-list-title">{chat.title}</span>
-                    {chat.prompt ? <span className="chat-list-prompt">{chat.prompt}</span> : null}
-                  </span>
-                  <span
-                    className="chat-list-more"
-                    role="presentation"
-                    onClick={(event) => event.stopPropagation()}
-                  >
-                    <MoreHorizIcon sx={{ fontSize: 18 }} />
-                  </span>
-                </button>
-              ))}
-              {chats.length === 0 && <p className="panel-empty">No chats yet.</p>}
-            </div>
+            <div className="chat-sidebar-toolbar"><SidebarSegment
+              layoutId="chat-pane-pill"
+              value={chatPane}
+              options={[
+                { id: 'chat', label: 'Chat' },
+                { id: 'history', label: 'Canvas edits' }
+              ]}
+              onChange={onChatPane}
+            /></div>
+            {chatSearchOpen && <div className="chat-sidebar-search"><SearchIcon size={14} /><input autoFocus value={chatSearch} onChange={event => setChatSearch(event.target.value)} placeholder="Search chats" aria-label="Search conversations" onKeyDown={event => { if (event.key === 'Escape') { setChatSearch(''); setChatSearchOpen(false) } }} /><button type="button" aria-label="Close chat search" onClick={() => { setChatSearch(''); setChatSearchOpen(false) }}><CloseIcon size={13} /></button></div>}
+            <button type="button" className="chat-new-conversation" onClick={onNewChat}><svg width="16" height="16" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-7M10 10l7-7-2-2-7 7-1 4 3-2Z" stroke="currentColor" strokeWidth="1.3" strokeLinejoin="round" /></svg>New chat</button>
+            {(['Pinned', 'Recents'] as const).map(group => <section key={group} className="chat-conversation-group" aria-label={group} onDragOver={event => { if (draggingChat) event.preventDefault() }} onDrop={event => { if (!draggingChat) return; event.preventDefault(); onMoveChat(draggingChat, null, true, group === 'Pinned'); setDraggingChat(null); setChatDrop(null) }}>
+              <div className="chat-list-head"><span>{group}</span></div>
+              <div className="chat-list">
+                {visibleChats.filter(chat => group === 'Pinned' ? chat.pinned : !chat.pinned).map(chat => <div key={chat.id} draggable
+                  className={`chat-conversation-row${chat.id === activeChatId ? ' is-active' : ''}${draggingChat === chat.id ? ' is-dragging' : ''}${chatDrop?.id === chat.id ? chatDrop.after ? ' drop-after' : ' drop-before' : ''}`}
+                  onDragStart={event => { setDraggingChat(chat.id); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('application/x-scobe-chat', chat.id) }}
+                  onDragEnd={() => { setDraggingChat(null); setChatDrop(null) }}
+                  onDragOver={event => { if (!draggingChat || draggingChat === chat.id) return; event.preventDefault(); event.stopPropagation(); const box = event.currentTarget.getBoundingClientRect(); setChatDrop({ id: chat.id, after: event.clientY > box.top + box.height / 2 }) }}
+                  onDrop={event => { if (!draggingChat) return; event.preventDefault(); event.stopPropagation(); const box = event.currentTarget.getBoundingClientRect(); onMoveChat(draggingChat, chat.id, event.clientY > box.top + box.height / 2, group === 'Pinned'); setDraggingChat(null); setChatDrop(null) }}
+                  onKeyDown={event => { if (!event.altKey || !['ArrowUp', 'ArrowDown'].includes(event.key)) return; const peers = visibleChats.filter(item => group === 'Pinned' ? item.pinned : !item.pinned); const index = peers.findIndex(item => item.id === chat.id); const next = peers[index + (event.key === 'ArrowUp' ? -1 : 1)]; if (!next) return; event.preventDefault(); onMoveChat(chat.id, next.id, event.key === 'ArrowDown', group === 'Pinned') }}>
+                  <GripVertical className="chat-conversation-grip" size={12} aria-hidden="true" />
+                  <button type="button" className="chat-conversation-title" title={chat.title} aria-current={chat.id === activeChatId ? 'page' : undefined} onClick={() => onSelectChat(chat.id)}>{chat.title}</button>
+                  <button type="button" className="chat-conversation-pin" title={chat.pinned ? 'Unpin conversation' : 'Pin conversation'} aria-label={`${chat.pinned ? 'Unpin' : 'Pin'} ${chat.title}`} aria-pressed={Boolean(chat.pinned)} onClick={() => onTogglePinChat(chat.id)}><Pin size={14} strokeWidth={1.6} fill={chat.pinned ? 'currentColor' : 'none'} aria-hidden="true" /></button>
+                </div>)}
+                {group === 'Pinned' && !chats.some(chat => chat.pinned) && <p className="chat-pinned-empty">Pin a conversation to keep it here.</p>}
+                {group === 'Recents' && !chats.length && <p className="chat-pinned-empty">No conversations yet.</p>}
+              </div>
+            </section>)}
+            {chatSearch.trim() && !visibleChats.length && <p className="chat-pinned-empty">No matching conversations.</p>}
           </div>
         )}
         {tab === 'search' && (
@@ -874,6 +986,8 @@ export function LeftSidebar({
                 onClose={onUndockTab}
                 onHole={onAgentHole}
                 openTabs={openTabCandidates.filter((item) => item.id !== dockedTab?.tabId)}
+                allTabs={openTabCandidates}
+                activeTabId={dockedTab?.tabId}
                 onSwitchTab={onActivateTab}
               />
             </div>
@@ -882,7 +996,7 @@ export function LeftSidebar({
               <div className="tree-head">
                 <span>Tabs</span>
                 <span className="tree-head-actions">
-                  <button type="button" className="tree-search-icon" title="Search" aria-label="Search" disabled>
+                  <button type="button" className="tree-search-icon" title="Search workspace" aria-label="Search workspace" onClick={() => onTab('search')}>
                     <SearchIcon sx={{ fontSize: 16 }} />
                   </button>
                   <button type="button" title="New tab" aria-label="New tab" onClick={() => onTabsPopup(true)}>
@@ -935,8 +1049,12 @@ export function LeftSidebar({
         )}
         {tab === 'variables' && (
           <div className="leftbar-body tokens-body">
-            <TokensPanel />
+            <div data-variables-navigation=""/>
           </div>
+        )}
+        {tab === 'design-system' && (
+          <DesignSystemPanel onOpenRepository={onOpenRepository} fileId={variableFileId} fileName={fileName} nodes={componentNodes} onInsert={onInsertComponent} onOpenVariables={() => onTab('variables')} hasCanvasSelection={hasCanvasSelection}
+            onApplyVariable={onApplyVariable} onApplyStyle={onApplyDesignStyle} />
         )}
           </motion.div>
         </AnimatePresence>
@@ -989,13 +1107,13 @@ export function LeftSidebar({
         {panelOpen && !codingFullscreen && !showSideBrowsers && (
           <SidebarResizer
             side="left"
-            width={panelWidth}
-            onResize={onResizePanel}
+            width={boundedPanelWidth}
+            onResize={width => onResizePanel(leftBrowserSidebar ? Math.min(width, browserPanelLimit) : width)}
           />
         )}
       </motion.div>
       <AnimatePresence>
-        {!panelOpen && !codingFullscreen && (
+        {!panelOpen && !codingFullscreen && tab!=='variables' && (
           <motion.div
             key="left-ui-chip"
             className="sidebar-ui-chip left is-file-chip"
@@ -1017,6 +1135,7 @@ export function LeftSidebar({
           </motion.div>
         )}
       </AnimatePresence>
+      <VariablesPanel panelOpen={panelOpen} onTogglePanel={onTogglePanel} fileName={fileName} active={tab==='variables'} fileId={variableFileId} onApply={onApplyVariable} onApplyMode={onApplyVariableMode} onMinimize={()=>onTab('design-system')} onExpand={()=>onTab('variables')} onClose={()=>onTab('design-system')}/>
       <ConnectAgentModal
         open={codingPopup}
         initialAgentId={codingRecents[0]?.agentId || 'codex'}
@@ -1061,15 +1180,15 @@ function BrowserAddressBar({
   }, [url])
 
   return (
-    <div className="ca-side-browser-toolbar" data-chrome-overlay="">
+    <div className="ca-side-browser-toolbar chat-research-address" data-chrome-overlay="">
       <button type="button" title="Back" aria-label="Back" onClick={onBack}>
-        ‹
+        <ArrowLeft size={14} />
       </button>
       <button type="button" title="Forward" aria-label="Forward" onClick={onForward}>
-        ›
+        <ArrowRight size={14} />
       </button>
       <button type="button" title="Reload" aria-label="Reload" onClick={onReload}>
-        ↻
+        <RotateCw size={14} />
       </button>
       <UrlOmnibox
         value={draft}
@@ -1232,7 +1351,7 @@ function CanvasMcpLinkStrip({ agentId }: { agentId: CodingAgentId }) {
               </button>
             </li>
             <li>
-              Agents → MCP → add HTTP <code>vanta</code> → enable it
+              Agents → MCP → add HTTP <code>scobe</code> → enable it
             </li>
             <li>
               New chat, paste Scobe prompt (never Cursor canvas)
@@ -1272,11 +1391,16 @@ function DockedBrowserPanel({
   onReload,
   onClose,
   openTabs = [],
-  onSwitchTab
+  onSwitchTab,
+  allTabs,
+  activeTabId
 }: {
   fullscreen: boolean
   onHole: (el: HTMLDivElement | null) => void
   showAddressBar?: boolean
+  /** Every open tab in order, plus which one this panel shows: the tab strip then keeps their order. */
+  allTabs?: Array<{ id: string; windowId: string; title: string; url: string; favicon: string }>
+  activeTabId?: string
   /** When set, show opt-in Connect strip for this coding agent (Paper-style). */
   canvasMcpAgentId?: CodingAgentId
   url?: string
@@ -1293,6 +1417,17 @@ function DockedBrowserPanel({
     <div
       className={`ca-panel ca-panel-browser${fullscreen ? ' is-full' : ''}${addressBar || onClose ? ' has-address-bar' : ''}${canvasMcpAgentId ? ' has-mcp-link' : ''}`}
     >
+      {addressBar && !canvasMcpAgentId && <div className="docked-browser-chat-chrome">
+        <div className="chat-research-tabbar"><div className="chat-research-tabs" role="tablist" aria-label="Browser tabs">
+          {/* With the full tab list, tabs keep their places and the open one is just marked (it doesn't jump to the front). */}
+          {allTabs && activeTabId && allTabs.some(tab => tab.id === activeTabId) ? allTabs.map(tab => tab.id === activeTabId
+            ? <div className="chat-research-tab is-active" key={tab.id}><button type="button" role="tab" aria-selected="true" title={tab.title || url}><TabFavicon tab={{...tab,url:url || tab.url}} /><span>{tab.title || (() => { try { return new URL(url || '').hostname.replace(/^www\./,'') } catch { return 'New tab' } })()}</span></button>{onClose && <button type="button" className="chat-research-close-tab" aria-label="Close browser tab" onClick={onClose}><IconClose size={12} /></button>}</div>
+            : <div className="chat-research-tab" key={tab.id}><button type="button" role="tab" aria-selected="false" title={tab.title || tab.url} onClick={() => onSwitchTab?.(tab.windowId,tab.id)}><TabFavicon tab={tab} /><span>{tab.title || 'New tab'}</span></button></div>) : <>
+          <div className="chat-research-tab is-active"><button type="button" role="tab" aria-selected="true" title={url}><TabFavicon tab={{url:url || 'about:blank',favicon:''}} /><span>{(() => { try { return new URL(url || '').hostname.replace(/^www\./,'') } catch { return 'New tab' } })()}</span></button>{onClose && <button type="button" className="chat-research-close-tab" aria-label="Close browser tab" onClick={onClose}><IconClose size={12} /></button>}</div>
+          {openTabs?.filter(tab => tab.url !== url).map(tab => <div className="chat-research-tab" key={tab.id}><button type="button" role="tab" aria-selected="false" title={tab.title || tab.url} onClick={() => onSwitchTab?.(tab.windowId,tab.id)}><TabFavicon tab={tab} /><span>{tab.title || 'New tab'}</span></button></div>)}
+          </>}
+        </div></div>
+      </div>}
       {addressBar ? (
         <BrowserAddressBar
           url={url}
@@ -1502,7 +1637,102 @@ function LayerLockClosedIcon() {
   )
 }
 
+export type CanvasHistoryItem = { id: string; at: number; label: string; source: HistorySource }
+
+const HISTORY_SOURCE_LABEL: Record<HistorySource, string> = { you: 'You', chat: 'Chat', agent: 'Agent' }
+
+function historyTime(at: number, now: number): string {
+  const seconds = Math.max(0, Math.round((now - at) / 1000))
+  if (seconds < 45) return 'Just now'
+  const minutes = Math.round(seconds / 60)
+  if (minutes < 60) return `${minutes} min ago`
+  const date = new Date(at)
+  const time = date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+  return date.toDateString() === new Date(now).toDateString()
+    ? time
+    : `${date.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${time}`
+}
+
+/** Two-option switch with a sliding pill, like the Design / Theme switch. */
+function SidebarSegment<T extends string>({
+  value,
+  options,
+  onChange,
+  layoutId
+}: {
+  value: T
+  options: Array<{ id: T; label: string }>
+  onChange: (value: T) => void
+  layoutId: string
+}) {
+  const reduceMotion = useReducedMotion()
+  return (
+    <div className="sidebar-segment" role="tablist">
+      {options.map((option) => {
+        const active = option.id === value
+        return (
+          <button
+            key={option.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            className={`sidebar-segment-btn${active ? ' is-active' : ''}`}
+            onClick={() => onChange(option.id)}
+          >
+            {active ? (
+              <motion.span
+                layoutId={layoutId}
+                className="sidebar-segment-pill"
+                transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 40, mass: 0.7 }}
+              />
+            ) : null}
+            <span className="sidebar-segment-label">{option.label}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+/** Jev quick-edit versions only. Restoring an older version remains undoable. */
+function CanvasHistoryList({ entries, currentId, onRestore }: { entries: CanvasHistoryItem[]; currentId?: string; onRestore?: (id: string) => void }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000)
+    return () => window.clearInterval(timer)
+  }, [])
+  useEffect(() => setNow(Date.now()), [entries])
+  if (!entries.length) return <p className="panel-empty">Your Jev quick edits will appear here.</p>
+  return (
+    <div className="history-list" role="list">
+      {entries.map((entry) => {
+        const current = entry.id === currentId
+        const meta = `Jev quick edit · ${historyTime(entry.at, now)}`
+        return (
+          <button
+            key={entry.id}
+            type="button"
+            role="listitem"
+            className={`history-item${current ? ' is-current' : ''}`}
+            disabled={current || !onRestore}
+            title={current ? 'This is the canvas right now' : 'Restore this version'}
+            onClick={() => onRestore?.(entry.id)}
+          >
+            <span className={`history-dot is-${entry.source}`} aria-hidden="true" />
+            <span className="history-copy">
+              <span className="history-label">{entry.label}</span>
+              <span className="history-meta">{meta}</span>
+            </span>
+            <span className="history-action">{current ? 'Current' : 'Restore'}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function PagesLayers({
+  onSearchLayers,
   pages,
   activePageId,
   pageQuery,
@@ -1510,12 +1740,15 @@ function PagesLayers({
   onSelectPage,
   onAddPage,
   onRenamePage,
+  onPageAction,
   layers,
   onSelectLayer,
+  onHoverLayer,
   onRenameLayer,
   onOpenLayerMenu,
   onToggleLayerVisible,
   onToggleLayerLock,
+  onMoveLayers,
   collapseToken = 0
 }: {
   pages: DesignPage[]
@@ -1525,20 +1758,50 @@ function PagesLayers({
   onSelectPage: (id: string) => void
   onAddPage: () => void
   onRenamePage: (id: string, name: string) => void
+  onPageAction?: (ids: string[], action: 'copy-link' | 'duplicate' | 'delete' | 'up' | 'down' | 'top' | 'bottom') => void
   layers: LayerItem[]
   onSelectLayer: (id: string, kind: LayerItem['kind']) => void
+  onHoverLayer?: (id: string | null) => void
   onRenameLayer: (id: string, name: string) => void
   onOpenLayerMenu?: (id: string, kind: LayerItem['kind'], rect: DOMRect) => void
   onToggleLayerVisible?: (id: string) => void
   onToggleLayerLock?: (id: string) => void
+  onMoveLayers?: (ids: string[], target: LayerDropTarget) => void
   collapseToken?: number
+  onSearchLayers?: () => void
 }) {
-  const [collapseDepth, setCollapseDepth] = useState(false)
-  useEffect(() => {
-    if (collapseToken > 0) setCollapseDepth(true)
-  }, [collapseToken])
+  const [editingPage,setEditingPage]=useState<{id:string;value:string}|null>(null)
+  const renamingPageRef=useRef<string|null>(null)
+  const beginPageRename=(page:DesignPage)=>{renamingPageRef.current=page.id;setEditingPage({id:page.id,value:page.name})}
+  const finishPageRename=()=>{if(!editingPage||renamingPageRef.current!==editingPage.id)return;renamingPageRef.current=null;const name=editingPage.value.trim();if(name&&name!==pages.find(p=>p.id===editingPage.id)?.name)onRenamePage(editingPage.id,name);setEditingPage(null)}
+  const [layersExpanded,setLayersExpanded] = useState(true)
+  const [showLayerImages,setShowLayerImages] = useState(()=>{try{return localStorage.getItem('scobe:show-layer-images')!=='false'}catch{return true}})
   const visiblePages = pages.filter((page) => page.name.toLowerCase().includes(pageQuery.trim().toLowerCase()))
-  const visibleLayers = collapseDepth ? layers.filter((layer) => !layer.depth) : layers
+  // Ctrl/Cmd-click adds pages to a selection, Shift-click selects a range; right-click opens the page menu for them.
+  const [pickedPages,setPickedPages]=useState<string[]>([])
+  const [pageMenu,setPageMenu]=useState<{ids:string[];x:number;y:number}|null>(null)
+  const pageMenuRef=useRef<HTMLDivElement>(null)
+  useEffect(()=>{if(!pageMenu)return;const close=(event:PointerEvent)=>{if(!pageMenuRef.current?.contains(event.target as Node))setPageMenu(null)};const key=(event:KeyboardEvent)=>{if(event.key==='Escape')setPageMenu(null)};window.addEventListener('pointerdown',close,true);window.addEventListener('keydown',key);return()=>{window.removeEventListener('pointerdown',close,true);window.removeEventListener('keydown',key)}},[pageMenu])
+  const clickPage=(event:React.MouseEvent,page:DesignPage)=>{
+    if(event.ctrlKey||event.metaKey){setPickedPages(list=>list.includes(page.id)?list.filter(id=>id!==page.id):[...(list.length?list:[activePageId]),page.id]);return}
+    if(event.shiftKey){const from=pages.findIndex(item=>item.id===activePageId),to=pages.findIndex(item=>item.id===page.id);setPickedPages(pages.slice(Math.min(from,to),Math.max(from,to)+1).map(item=>item.id));return}
+    setPickedPages([]);onSelectPage(page.id)
+  }
+  const pageMenuFor=(event:React.MouseEvent,page:DesignPage)=>{
+    if(!onPageAction)return
+    event.preventDefault()
+    const ids=pickedPages.includes(page.id)&&pickedPages.length>1?pages.filter(item=>pickedPages.includes(item.id)).map(item=>item.id):[page.id]
+    if(ids.length===1){setPickedPages([]);if(page.id!==activePageId)onSelectPage(page.id)}
+    setPageMenu({ids,x:Math.min(event.clientX,window.innerWidth-232),y:Math.min(event.clientY,window.innerHeight-(ids.length>1?220:330))})
+  }
+  const runPageAction=(action:Parameters<NonNullable<typeof onPageAction>>[1]|'rename')=>{
+    if(!pageMenu)return
+    const ids=pageMenu.ids
+    setPageMenu(null)
+    if(action==='rename'){const page=pages.find(item=>item.id===ids[0]);if(page)beginPageRename(page);return}
+    onPageAction?.(ids,action)
+    if(action==='delete'||action==='duplicate')setPickedPages([])
+  }
   const openMenu = (layer: LayerItem, target: HTMLElement) => {
     onSelectLayer(layer.id, layer.kind)
     if (layer.kind === 'browser' || layer.kind === 'comment') return
@@ -1586,7 +1849,7 @@ function PagesLayers({
       <div className="tree-head">
         <span>Pages</span>
         <span className="tree-head-actions">
-          <button type="button" className="tree-search-icon" title="Search" aria-label="Search" disabled>
+          <button type="button" className="tree-search-icon" title="Search layers" aria-label="Search layers" onClick={onSearchLayers}>
             <SearchIcon sx={{ fontSize: 16 }} />
           </button>
           <button type="button" title="New page" onClick={onAddPage}>
@@ -1596,97 +1859,55 @@ function PagesLayers({
       </div>
       <div className="tree-list">
         {visiblePages.map((page) => (
-          <button
-            key={page.id}
-            type="button"
-            className={page.id === activePageId ? 'tree-row is-active' : 'tree-row'}
-            onClick={() => onSelectPage(page.id)}
-            onDoubleClick={() => {
-              const name = window.prompt('Rename page', page.name)
-              if (name?.trim()) onRenamePage(page.id, name.trim())
-            }}
-          >
-            {page.name}
-          </button>
+          <div key={page.id} role="button" tabIndex={0} aria-current={page.id===activePageId?'page':undefined} className={'tree-row page-row'+(page.id===activePageId?' is-active':'')+(pickedPages.includes(page.id)?' is-picked':'')} title="Double-click to rename page" onClick={event=>clickPage(event,page)} onContextMenu={event=>pageMenuFor(event,page)} onDoubleClick={()=>beginPageRename(page)} onKeyDown={event=>{if(event.target!==event.currentTarget)return;if(event.key==='F2'){event.preventDefault();event.stopPropagation();beginPageRename(page)}else if(event.key==='Enter'||event.key===' '){event.preventDefault();onSelectPage(page.id)}}}>
+            {editingPage?.id===page.id?<input autoFocus aria-label="Page name" className="page-name-input" value={editingPage.value} onFocus={event=>event.currentTarget.select()} onClick={event=>event.stopPropagation()} onDoubleClick={event=>event.stopPropagation()} onChange={event=>setEditingPage({...editingPage,value:event.target.value})} onBlur={finishPageRename} onKeyDown={event=>{event.stopPropagation();if(event.key==='Enter'){event.preventDefault();finishPageRename()}else if(event.key==='Escape'){event.preventDefault();renamingPageRef.current=null;setEditingPage(null)}}}/>:<span className="page-row-name">{page.name}</span>}
+          </div>
         ))}
         {visiblePages.length === 0 && <p className="panel-empty">No pages</p>}
       </div>
-      <div className="tree-head">
-        <span>Layers</span>
+      {pageMenu&&createPortal(<div ref={pageMenuRef} className="home-file-context home-file-menu page-context-menu" data-chrome-overlay="" role="menu" aria-label={pageMenu.ids.length>1?`${pageMenu.ids.length} pages`:'Page options'} style={{left:pageMenu.x,top:pageMenu.y}} onContextMenu={event=>event.preventDefault()}>
+        {(()=>{
+          const many=pageMenu.ids.length>1,first=pages.findIndex(page=>page.id===pageMenu.ids[0]),last=pages.findIndex(page=>page.id===pageMenu.ids.at(-1))
+          const atTop=pages.slice(0,pageMenu.ids.length).every(page=>pageMenu.ids.includes(page.id)),atBottom=pages.slice(-pageMenu.ids.length).every(page=>pageMenu.ids.includes(page.id))
+          const item=(action:Parameters<typeof runPageAction>[0],label:string,danger=false,disabled=false)=><button key={action} type="button" role="menuitem" className={danger?'is-danger':''} disabled={disabled} onClick={()=>runPageAction(action)}><span>{label}</span></button>
+          return <>
+            {!many&&<>{item('copy-link','Copy link to page')}<i className="home-file-menu-sep"/></>}
+            {!many&&item('rename','Rename page')}
+            {item('duplicate',many?`Duplicate ${pageMenu.ids.length} pages`:'Duplicate page')}
+            <i className="home-file-menu-sep"/>
+            {!atTop&&first>0&&item('up','Move up')}
+            {!atBottom&&last<pages.length-1&&item('down','Move down')}
+            {!atTop&&item('top','Move to top')}
+            {!atBottom&&item('bottom','Move to bottom')}
+            {(!atTop||!atBottom)&&<i className="home-file-menu-sep"/>}
+            {item('delete',many?`Delete ${pageMenu.ids.length} pages`:'Delete page',true,pageMenu.ids.length>=pages.length)}
+          </>
+        })()}
+      </div>,document.body)}
+      <div className="tree-head layers-heading">
+        <button type="button" className="layers-heading-toggle" aria-expanded={layersExpanded} onClick={()=>{setLayersExpanded(value=>!value);onHoverLayer?.(null)}}><IconCaret size={12} style={{transform:layersExpanded?undefined:'rotate(-90deg)'}}/><span>Layers</span></button>
+        <button type="button" className="layers-collapse-all" title={showLayerImages?'Hide layer images':'Show layer images'} aria-label={showLayerImages?'Hide layer images':'Show layer images'} aria-pressed={showLayerImages} onClick={()=>{const next=!showLayerImages;setShowLayerImages(next);try{localStorage.setItem('scobe:show-layer-images',String(next))}catch{}}}>{showLayerImages?<LayerImagesIcon size={14}/>:<LayerImagesOffIcon size={14}/>}</button>
       </div>
-      <div className="tree-list">
-        {layers.length === 0 && <p className="panel-empty">No layers on this page yet.</p>}
-        {visibleLayers.map((layer) => {
-          const rowClass = [
-            'tree-row',
-            'layer-row',
-            layer.selected ? 'is-active' : '',
-            layer.hidden ? 'is-hidden' : '',
-            layer.locked ? 'is-locked' : ''
-          ]
-            .filter(Boolean)
-            .join(' ')
-          if (layer.textOnPath) {
-            return (
-              <div
-                key={layer.id}
-                role="button"
-                tabIndex={0}
-                className={rowClass}
-                style={layer.depth ? { paddingLeft: 8 + layer.depth * 14 } : undefined}
-                onClick={() => onSelectLayer(layer.id, layer.kind)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault()
-                    onSelectLayer(layer.id, layer.kind)
-                  }
-                }}
-                onContextMenu={(event) => {
-                  event.preventDefault()
-                  openMenu(layer, event.currentTarget)
-                }}
-                onDoubleClick={() => {
-                  const name = window.prompt('Rename', layer.name)
-                  if (name?.trim()) onRenameLayer(layer.id, name.trim())
-                }}
-              >
-                <IconTextOnPath size={16} />
-                <span>{layer.name}</span>
-                {layerActions(layer)}
-              </div>
-            )
-          }
+      <div hidden={!layersExpanded}>
+      <LayerTree
+        layers={layers}
+        collapseToken={collapseToken}
+        showThumbnails={showLayerImages}
+        onSelectLayer={onSelectLayer}
+              onHoverLayer={onHoverLayer}
+        onRenameLayer={onRenameLayer}
+        onOpenMenu={openMenu}
+        onMoveLayers={onMoveLayers}
+        renderActions={layerActions}
+        renderIcon={(layer) => {
+          if (layer.previewNode?.componentInstance) return <Diamond size={16}/>
+          if (layer.previewNode?.componentDefinition) return <Component size={16}/>
+          if (layer.textOnPath) return <IconTextOnPath size={16} />
+          if (layer.kind === 'section') return <IconSection size={16} />
           const Icon = layer.vector ? VectorLayerIcon : LAYER_ICONS[layer.kind]
-          return (
-            <div
-              key={layer.id}
-              role="button"
-              tabIndex={0}
-              className={rowClass}
-              style={layer.depth ? { paddingLeft: 8 + layer.depth * 14 } : undefined}
-              onClick={() => onSelectLayer(layer.id, layer.kind)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter' || event.key === ' ') {
-                  event.preventDefault()
-                  onSelectLayer(layer.id, layer.kind)
-                }
-              }}
-              onContextMenu={(event) => {
-                event.preventDefault()
-                openMenu(layer, event.currentTarget)
-              }}
-              onDoubleClick={() => {
-                if (layer.kind === 'browser') return
-                const name = window.prompt('Rename', layer.name)
-                if (name?.trim()) onRenameLayer(layer.id, name.trim())
-              }}
-            >
-              {layer.kind === 'section' ? <IconSection size={16} /> : <Icon sx={{ fontSize: 16 }} />}
-              <span>{layer.name}</span>
-              {layerActions(layer)}
-            </div>
-          )
-        })}
+          return <Icon sx={{ fontSize: 16 }} />
+        }}
+      />
       </div>
     </>
   )
@@ -1726,6 +1947,30 @@ function SidebarResizer({
   )
 }
 
+function BranchActivity({ id, onRestored }: { id: string; onRestored?: (id: string) => void }) {
+  const [versions, setVersions] = useState<import('../main/repositoryDesignBuild').RepositoryVersion[]>([])
+  const [error, setError] = useState('')
+  const [restoring, setRestoring] = useState(false)
+  const refresh = () => { void window.vanta.repositoryVersions(id).then(setVersions).catch(e => setError(e.message)) }
+  useEffect(() => { refresh(); window.addEventListener('scobe:repository-built', refresh); return () => window.removeEventListener('scobe:repository-built', refresh) }, [id])
+  // Keep this section out of the way until a build creates the first version.
+  if (!versions.length && !error) return null
+  return <div className="repository-versions">
+    <strong>Code</strong><span>Versions</span>
+    {error && <small role="alert">{error}</small>}
+    {[...versions].reverse().map((version, index) => <div key={version.id} className="repository-version">
+      <span className="repository-version-dot"/>
+      <div><b>{version.label}</b><small>{new Date(version.createdAt).toLocaleString()}{index === 0 ? ' · Now' : ''}</small>
+      {index > 0 && <button className="prop-copy-link" disabled={restoring} onClick={async () => {
+        setRestoring(true)
+        try { await window.vanta.restoreRepositoryVersion(id, version.id); onRestored?.(id); refresh() }
+        catch(error) { setError(error instanceof Error ? error.message : 'Restore failed') }
+        finally { setRestoring(false) }
+      }}>Restore this version</button>}</div>
+    </div>)}
+  </div>
+}
+
 export function RightSidebar({
   zoom,
   inspect,
@@ -1737,6 +1982,8 @@ export function RightSidebar({
   onAlign,
   onSpace,
   browser,
+  repositoryBrowser,
+  onRepositoryRestored,
   tool,
   onPatchPage,
   onPatchNode,
@@ -1757,8 +2004,13 @@ export function RightSidebar({
   browserPanel = null,
   decisionsPanel = null,
   theme = 'light',
-  hideExpandChip = false
+  hideExpandChip = false,
+  quickEdits,
+  variableFileId = 'default',
+  fileName = 'Untitled'
 }: {
+  variableFileId?: string
+  fileName?: string
   zoom: number
   inspect: InspectInfo | null
   inspectOn: boolean
@@ -1769,6 +2021,8 @@ export function RightSidebar({
   onAlign?: (action: 'left' | 'hcenter' | 'right' | 'top' | 'vcenter' | 'bottom') => void
   onSpace?: (axis: 'x' | 'y', gap: number) => void
   browser: BrowserFrame | null
+  repositoryBrowser?: BrowserFrame | null
+  onRepositoryRestored?: (id: string) => void
   tool?: DesignTool
   theme?: 'light' | 'dark'
   onPatchPage: (patch: Partial<DesignPage>) => void
@@ -1791,8 +2045,28 @@ export function RightSidebar({
   /** When set (Jev mode), replaces the design inspector with the Decisions log. */
   decisionsPanel?: ReactNode
   hideExpandChip?: boolean
+  quickEdits?: ReactNode
 }) {
   const reduceMotion = useReducedMotion()
+  const rulerGuides = useRulerGuides()
+  const [devMode, setDevMode] = useState(readDevMode)
+  useEffect(() => {
+    const sync = (event: Event) => setDevMode(Boolean((event as CustomEvent<{ on: boolean }>).detail?.on))
+    const onKey = (event: KeyboardEvent) => {
+      const target = event.target as HTMLElement | null
+      if (target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName))) return
+      if (event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && event.code === 'KeyD') {
+        event.preventDefault()
+        writeDevMode(!readDevMode())
+      }
+    }
+    window.addEventListener(DEV_MODE_EVENT, sync)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener(DEV_MODE_EVENT, sync)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [])
   const gridPanel = useGridPanel()
   const gridFrame = gridPanel && node?.id === gridPanel.frameId && node.layout?.grid ? node : null
   useEffect(() => {
@@ -1851,22 +2125,24 @@ export function RightSidebar({
               <SidebarUiToggle side="right" expanded iconSize={18} onClick={onToggle} />
               <SidebarProfile />
               <span className="rightbar-chrome-spacer" />
-              <button type="button" className="rightbar-zoom" title="Reset zoom" onClick={onZoom}>
-                {zoom}%
-                <svg width="12" height="12" viewBox="0 0 16 16" fill="none" aria-hidden>
-                  <path
-                    d="M9.768 6.768a.5.5 0 0 1 .707.707l-2.12 2.121a.5.5 0 0 1-.708 0L5.525 7.475a.5.5 0 0 1 .708-.707l1.768 1.767z"
-                    fill="currentColor"
-                  />
-                </svg>
-              </button>
+              {devMode ? <span className="dev-mode-badge" title="Dev Mode (Shift+D)">Dev Mode</span> : null}
+              <CanvasViewMenu zoom={zoom}/>
             </div>
           </div>
           <div className="props" onKeyDown={stepNumberInput}>
-            {commentsMode ? (
+            {repositoryBrowser?.liveRepository && <section style={{display: 'grid', gap: 12, padding: 12, overflowWrap: 'anywhere', flexShrink: 0}}>
+              <strong>{repositoryBrowser.liveRepository.name}</strong>
+              <button type="button" className="prop-copy-link" onClick={() => void window.vanta.openBranchFolder(repositoryBrowser.id).catch(error => window.alert(error.message))}>Open design copy files</button>
+              {repositoryBrowser.liveRepository.local && <BranchActivity key={repositoryBrowser.id} id={repositoryBrowser.id} onRestored={onRepositoryRestored} />}
+            </section>}
+            {rulerGuides.open ? (
+              <RulerGuidesPanel/>
+            ) : commentsMode ? (
               commentsPanel
             ) : decisionsPanel ? (
               decisionsPanel
+            ) : devMode && !browser ? (
+              <DevModePanel node={node} nodes={nodes} variableFileId={variableFileId} fileName={fileName} pageName={page.name} />
             ) : gridFrame ? (
               <GridPanel frame={gridFrame} nodes={nodes} onPatchNode={onPatchNode} onReorderChildren={onReorderChildren} />
             ) : (
@@ -1900,6 +2176,7 @@ export function RightSidebar({
         {!open && !hideExpandChip && (
           <motion.div key="right-ui-chip" className="sidebar-ui-chip right is-profile-chip" initial={rightChipMotion.initial} animate={rightChipMotion.animate} exit={rightChipMotion.exit} transition={chipSpring}>
             <button type="button" className="collapsed-right-ui-toggle" title="Expand UI" aria-label="Expand UI" onClick={onToggle}><IconSidebarPanel side="right" size={17} /></button>
+            {quickEdits}
             <SidebarProfile />
           </motion.div>
         )}
@@ -1908,597 +2185,351 @@ export function RightSidebar({
   )
 }
 
-type HomeNavId = 'recents' | 'files' | 'archive' | 'settings'
-
-const HOME_RAIL_NARROW = 72
-const HOME_RAIL_WIDE = 244
-
-const HOME_NAV_PRIMARY: Array<{
-  id: HomeNavId
-  label: string
-  icon: ComponentType<{ sx?: object }>
-}> = [
-  { id: 'recents', label: 'Recents', icon: AccessTimeIcon },
-  { id: 'files', label: 'Files', icon: DescriptionOutlinedIcon },
-  { id: 'archive', label: 'Archive', icon: Inventory2OutlinedIcon },
-  { id: 'settings', label: 'Settings', icon: SettingsOutlinedIcon }
-]
-
-const HOME_FILE_OWNER = {
-  name: CURRENT_USER.name,
-  initial: CURRENT_USER.initial,
-  color: CURRENT_USER.color,
-  avatarUrl: CURRENT_USER.avatarUrl
-}
-
-const HOME_TEAMS = [
-  { id: 'cce', name: 'CCE Website', plan: 'Free', color: '#e87a3a', initial: 'C' },
-  {
-    id: 'jesse',
-    name: "Jesse Bishop's team",
-    plan: 'Pro',
-    color: CURRENT_USER.color,
-    initial: CURRENT_USER.initial,
-    active: true
-  }
-] as const
-
-export function HomeScreen({
-  files,
-  onOpen,
-  onNew,
-  onCreateFromPrompt,
-  theme,
-  onToggleTheme
-}: {
+export function HomeScreen({ files, closedFiles, onOpen, onNew, onReopen, onDeleteClosed, theme, onToggleTheme, onFileAction }: {
+  onFileAction: (id: string, action: string, value?: string) => void
   files: ProjectFile[]
   onOpen: (id: string) => void
-  onNew: () => void
-  onCreateFromPrompt: (prompt: string) => void
+  onNew: (folder?: string) => void
+  closedFiles: ClosedFileSummary[]
+  onReopen: (id: string) => Promise<void>
+  onDeleteClosed: (ids: string[]) => void
   theme: 'light' | 'dark'
   onToggleTheme: () => void
 }) {
-  const [nav, setNav] = useState<HomeNavId>('recents')
-  const [railHover, setRailHover] = useState(false)
+  const [section, setSection] = useState<'Recents' | 'Files' | 'Archive' | 'Settings'>('Recents')
+  const fileSection = section === 'Recents' || section === 'Files'
+  // The search button beside the Scobe logo: jump to a file list and focus its search field.
+  useEffect(()=>{const focus=()=>{if(!fileSection)setSection('Files');window.requestAnimationFrame(()=>window.requestAnimationFrame(()=>{const input=document.querySelector<HTMLInputElement>('.paper-home .home-search input');input?.focus();input?.select()}))};window.addEventListener('scobe:home-search',focus);return()=>window.removeEventListener('scobe:home-search',focus)},[fileSection])
   const [search, setSearch] = useState('')
-  const [teamOpen, setTeamOpen] = useState(false)
-  const [activeTeamId, setActiveTeamId] = useState('jesse')
-  const [prompt, setPrompt] = useState('')
-  const [composerOpen, setComposerOpen] = useState(true)
-  const [layout, setLayout] = useState<'grid' | 'list'>('grid')
-  const reduceMotion = useReducedMotion()
-  const searchInputRef = useRef<HTMLInputElement>(null)
-  const promptInputRef = useRef<HTMLInputElement>(null)
-
-  const hasSearchQuery = search.trim().length > 0
-  // Stay open while hovering, team popup is open, or search has typed text.
-  const expanded = railHover || teamOpen || hasSearchQuery || Boolean(reduceMotion)
-  const canMake = prompt.trim().length > 0
-  const activeTeam = HOME_TEAMS.find((team) => team.id === activeTeamId) || HOME_TEAMS[1]
-
-  const sorted = [...files]
-    .filter((file) => !search.trim() || file.name.toLowerCase().includes(search.trim().toLowerCase()))
-    .sort((a, b) => (b.editedAt || 0) - (a.editedAt || 0))
-
-  const featured = sorted[0]
-  const secondary = sorted.slice(1, 3)
-  const rest = sorted.slice(3)
-
+  // Archived files keep their thumbnails in the saved snapshot (IndexedDB); the index only has names and dates.
+  const [archivedThumbs, setArchivedThumbs] = useState<Record<string, Pick<ProjectFile, 'thumbnailUrl' | 'thumbnailDarkUrl' | 'folder'>>>({})
   useEffect(() => {
-    if (!teamOpen) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setTeamOpen(false)
+    if (section !== 'Archive') return
+    let live = true
+    const missing = closedFiles.filter(closed => !(closed.id in archivedThumbs))
+    if (!missing.length) return
+    void Promise.all(missing.map(closed => loadClosedFile(closed.id).then(record => [closed.id, record?.file] as const).catch(() => [closed.id, undefined] as const)))
+      .then(entries => { if (!live) return; setArchivedThumbs(current => { const next = { ...current }; for (const [id, file] of entries) next[id] = { thumbnailUrl: file?.thumbnailUrl, thumbnailDarkUrl: file?.thumbnailDarkUrl, folder: file?.folder }; return next }) })
+    return () => { live = false }
+  }, [section, closedFiles])
+  const [headerCompact, setHeaderCompact] = useState(false)
+  // Once the page title scrolls up under the toolbar, the title slides into the toolbar.
+  const titleRef = useRef<HTMLHeadingElement>(null)
+  const [titleTucked, setTitleTucked] = useState(false)
+  useEffect(() => {
+    const title = titleRef.current; const scroller = title?.closest('.home-scroll')
+    if (!title || !scroller) { setTitleTucked(false); return }
+    const observer = new IntersectionObserver(([entry]) => setTitleTucked(!entry.isIntersecting && entry.boundingClientRect.top < (entry.rootBounds?.top ?? 0) + 80), { root: scroller, rootMargin: '-64px 0px 0px 0px' })
+    observer.observe(title)
+    return () => observer.disconnect()
+  })
+  const [sortChoice, setSortChoice] = useState<'edited' | 'name' | null>(null)
+  const sortBy = sortChoice ?? (section === 'Files' ? 'name' : 'edited')
+  const setSortBy = (value: 'edited' | 'name') => setSortChoice(value)
+  const [fileView,setFileView] = useState<'grid'|'list'>(()=>{try{return localStorage.getItem('scobe:dashboard-file-view')==='list'?'list':'grid'}catch{return 'grid'}})
+  const changeFileView=(next:'grid'|'list')=>{setFileView(next);try{localStorage.setItem('scobe:dashboard-file-view',next)}catch{}}
+  const [gridSize,setGridSize] = useState<GridSize>(()=>{try{const saved=localStorage.getItem('scobe:dashboard-grid-size');return saved==='small'||saved==='medium'?saved:'large'}catch{return 'large'}})
+  const changeGridSize=(next:GridSize)=>{setGridSize(next);try{localStorage.setItem('scobe:dashboard-grid-size',next)}catch{}}
+  const [homeFilter,setHomeFilter] = useState<HomeFilter>('all')
+  const [selected,setSelected] = useState<string[]>([])
+  useEffect(() => { setSelected([]) }, [section])
+  const [sharing,setSharing] = useState(false)
+  const [workspaceOpen,setWorkspaceOpen] = useState(false)
+  const workspaceRef = useRef<HTMLDivElement>(null)
+  useEffect(()=>{if(!workspaceOpen)return;const down=(event:PointerEvent)=>{if(!workspaceRef.current?.contains(event.target as Node))setWorkspaceOpen(false)};const key=(event:KeyboardEvent)=>{if(event.key==='Escape')setWorkspaceOpen(false)};window.addEventListener('pointerdown',down,true);window.addEventListener('keydown',key);return()=>{window.removeEventListener('pointerdown',down,true);window.removeEventListener('keydown',key)}},[workspaceOpen])
+  const [folders,setFolders] = useState<string[]>(() => { try { const value=JSON.parse(localStorage.getItem('scobe:folders')||'[]'); return Array.isArray(value)?value.filter((v):v is string=>typeof v==='string'):[] } catch { return [] } })
+  const [folder,setFolder] = useState('')
+  const [moveFile,setMoveFile] = useState<string|null>(null)
+  const [destination,setDestination] = useState('')
+  const [creatingFolder,setCreatingFolder] = useState(false)
+  const [folderName,setFolderName] = useState('')
+  const [folderError,setFolderError] = useState('')
+  const allFolders=[...new Set([...folders,...files.map(file=>file.folder).filter((value):value is string=>Boolean(value))])].sort()
+  const directFolders=(parent:string)=>allFolders.filter(path=>path.startsWith(parent?parent+'/':'')&&!path.slice(parent?parent.length+1:0).includes('/'))
+  const createFolder=()=>{ const name=folderName.trim();const parent=moveFile?destination:folder;const path=parent?parent+'/'+name:name;if(!name||name.includes('/')){setFolderError('Enter a folder name without /.');return}if(allFolders.includes(path)){setFolderError('A folder with that name already exists.');return}const next=[...allFolders,path];try{localStorage.setItem('scobe:folders',JSON.stringify(next))}catch{setFolderError('Could not save the folder.');return}setFolders(next);setCreatingFolder(false);setFolderName('');setFolderError('');if(moveFile)setDestination(path) }
+  useEffect(()=>{if(!moveFile&&!creatingFolder)return;const key=(event:KeyboardEvent)=>{if(event.key==='Escape'){setMoveFile(null);setCreatingFolder(false)}};window.addEventListener('keydown',key);return()=>window.removeEventListener('keydown',key)},[moveFile,creatingFolder])
+  const [starred, setStarred] = useState<string[]>(() => { try { const saved = JSON.parse(localStorage.getItem('scobe:starred-files') || '[]'); return Array.isArray(saved) ? saved.filter((id): id is string => typeof id === 'string') : [] } catch { return [] } })
+  const [starsOpen, setStarsOpen] = useState(true)
+  const [foldersOpen, setFoldersOpen] = useState(true)
+  const toggleStar = (id: string) => setStarred(current => { const next = current.includes(id) ? current.filter(item => item !== id) : [...current, id]; try { localStorage.setItem('scobe:starred-files', JSON.stringify(next)) } catch {} return next })
+  const [menu, setMenu] = useState<{id:string;x:number;y:number;kind:'file'|'folder'|'archived'}|null>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!menu) return
+    const down = (event: PointerEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMenu(null) }
+    const key = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') { setMenu(null); return }
+      // Like Scobe's other popups, the page under an open menu doesn't scroll.
+      if (['PageUp','PageDown','Home','End',' ','ArrowUp','ArrowDown'].includes(event.key) && !menuRef.current?.contains(event.target as Node)) event.preventDefault()
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [teamOpen])
-
-  const selectNav = (id: HomeNavId) => {
-    setTeamOpen(false)
-    setNav(id)
+    const wheel = (event: WheelEvent) => { if (!menuRef.current?.contains(event.target as Node)) event.preventDefault() }
+    window.addEventListener('pointerdown', down, true); window.addEventListener('keydown', key, true); window.addEventListener('wheel', wheel, { passive: false, capture: true })
+    return () => { window.removeEventListener('pointerdown', down, true); window.removeEventListener('keydown', key, true); window.removeEventListener('wheel', wheel, true) }
+  }, [menu])
+  const openMenu = (id: string, kind: 'file'|'folder'|'archived', x: number, y: number) => setMenu({ id, kind, x: Math.max(8, Math.min(x, window.innerWidth - 240)), y: Math.max(8, Math.min(y, window.innerHeight - (kind === 'folder' ? 260 : 430))) })
+  const menuFromButton = (event: React.MouseEvent<HTMLButtonElement>, id: string, kind: 'file'|'folder'|'archived') => { event.stopPropagation(); const box = event.currentTarget.getBoundingClientRect(); openMenu(id, kind, box.right - 232, box.bottom + 6) }
+  // Once the menu has rendered, measure it and keep it inside the window (it's taller than the first guess above).
+  useLayoutEffect(() => {
+    if (!menu || !menuRef.current) return
+    // Layout size (offsetWidth/Height), not the on-screen box: the menu scales in, so it measures small while opening.
+    const width = menuRef.current.offsetWidth, height = menuRef.current.offsetHeight
+    const x = Math.max(8, Math.min(menu.x, window.innerWidth - width - 8))
+    const y = Math.max(8, Math.min(menu.y, window.innerHeight - height - 8))
+    if (x !== menu.x || y !== menu.y) setMenu({ ...menu, x, y })
+  }, [menu])
+  // Rename right on the card: the name turns into a field; Enter or clicking away saves, Escape cancels.
+  const [renaming, setRenaming] = useState<{id:string;kind:'file'|'folder';value:string}|null>(null)
+  const renamingRef = useRef<{id:string;kind:'file'|'folder';value:string}|null>(null)
+  const startRename = (id: string, kind: 'file'|'folder') => { const value = kind === 'folder' ? id.split('/').at(-1) || '' : files.find(item => item.id === id)?.name || ''; renamingRef.current = { id, kind, value }; setRenaming(renamingRef.current) }
+  const savePinned = (next: string[]) => { try { localStorage.setItem('scobe:starred-files', JSON.stringify(next)) } catch {} return next }
+  const saveFolders = (next: string[]) => { try { localStorage.setItem('scobe:folders', JSON.stringify(next)) } catch {} setFolders(next) }
+  const folderParent = (path: string) => path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : ''
+  const inFolder = (path: string, root: string) => path === root || path.startsWith(root + '/')
+  const renameFolder = (old: string, name: string) => {
+    const parent = folderParent(old); const next = parent ? parent + '/' + name : name
+    if (!name || name.includes('/') || next === old) return
+    relocateFolder(old, next)
   }
-
-  const submitPrompt = () => {
-    if (!canMake) return
-    onCreateFromPrompt(prompt.trim())
-    setPrompt('')
+  const moveFolder = (old: string, parent: string) => {
+    if (inFolder(parent, old)) { window.alert('A folder can’t be moved inside itself.'); return }
+    const name = old.split('/').at(-1) || ''; const next = parent ? parent + '/' + name : name
+    if (next !== old) relocateFolder(old, next)
   }
+  const relocateFolder = (old: string, next: string) => {
+    if (allFolders.includes(next)) { window.alert('A folder with that name already exists there.'); return }
+    const remap = (path: string) => inFolder(path, old) ? next + path.slice(old.length) : path
+    saveFolders(allFolders.map(remap))
+    files.forEach(item => { if (item.folder && inFolder(item.folder, old)) onFileAction(item.id, 'Move to…', remap(item.folder)) })
+    setStarred(current => savePinned(current.map(id => id.startsWith('folder:') ? 'folder:' + remap(id.slice(7)) : id)))
+    if (folder && inFolder(folder, old)) setFolder(remap(folder))
+  }
+  const deleteFolder = (path: string) => {
+    const parent = folderParent(path)
+    if (!window.confirm(`Delete the folder “${path.split('/').at(-1)}”? Its files move to ${parent ? '“' + parent.split('/').at(-1) + '”' : 'Files'}.`)) return
+    saveFolders(allFolders.filter(item => !inFolder(item, path)))
+    files.forEach(item => { if (item.folder && inFolder(item.folder, path)) onFileAction(item.id, 'Move to…', parent) })
+    setStarred(current => savePinned(current.filter(id => !(id.startsWith('folder:') && inFolder(id.slice(7), path)))))
+    if (folder && inFolder(folder, path)) setFolder(parent)
+  }
+  const finishRename = (commit: boolean) => {
+    const current = renamingRef.current
+    if (!current) return
+    renamingRef.current = null; setRenaming(null)
+    const value = current.value.trim()
+    if (!commit || !value) return
+    if (current.kind === 'folder') renameFolder(current.id, value)
+    else if (value !== files.find(item => item.id === current.id)?.name) onFileAction(current.id, 'Rename', value)
+  }
+  const renameField = (label: string) => renaming && <input className="home-rename-input" autoFocus aria-label={label} value={renaming.value}
+    onFocus={event => event.currentTarget.select()} onClick={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}
+    onChange={event => { if (!renamingRef.current) return; renamingRef.current = { ...renamingRef.current, value: event.target.value }; setRenaming(renamingRef.current) }}
+    onBlur={() => finishRename(true)}
+    onKeyDown={event => { event.stopPropagation(); if (event.key === 'Enter') { event.preventDefault(); finishRename(true) } else if (event.key === 'Escape') { event.preventDefault(); finishRename(false) } }} />
+  const pinnedFolders = starred.filter(id => id.startsWith('folder:')).map(id => id.slice(7)).filter(path => allFolders.includes(path))
+  const pinnedFiles = files.filter(item => starred.includes(item.id))
+  const query = search.trim().toLowerCase()
+  const visible = files
+    .filter(file => section !== 'Files' || (file.folder || '') === folder)
+    .filter(file => !query || file.name.toLowerCase().includes(query))
+    .filter(file => homeFilter !== 'starred' || starred.includes(file.id))
+    .sort((a, b) => sortBy === 'name' ? a.name.localeCompare(b.name) : (b.editedAt || 0) - (a.editedAt || 0))
+  const archivedVisible = closedFiles
+    .filter(closed => !query || closed.name.toLowerCase().includes(query))
+    .sort((a, b) => sortBy === 'name' ? a.name.localeCompare(b.name) : b.closedAt - a.closedAt)
 
   return (
-    <div className="home">
-      <div className="home-rail-slot" aria-hidden />
-      <nav
-        className={`home-rail${expanded ? ' is-expanded' : ' is-collapsed'}${hasSearchQuery ? ' is-searching' : ''}`}
-        onPointerEnter={() => setRailHover(true)}
-        onPointerLeave={() => setRailHover(false)}
-        aria-label="Home"
-        style={{ width: expanded ? HOME_RAIL_WIDE : HOME_RAIL_NARROW }}
-      >
-        <div className="home-rail-top">
-          {expanded ? (
-            <label className="home-rail-search">
-              <span className="home-rail-icon">
-                <SearchIcon sx={{ fontSize: 20 }} />
-              </span>
-              <input
-                ref={searchInputRef}
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Search"
-                spellCheck={false}
-              />
-              <button
-                type="button"
-                className="home-rail-search-clear"
-                title="Clear search"
-                onClick={() => setSearch('')}
-              >
-                <CloseIcon sx={{ fontSize: 14 }} />
-              </button>
-            </label>
-          ) : (
-            <button type="button" className="home-rail-item home-rail-search-hit" title="Search">
-              <span className="home-rail-pill" />
-              <span className="home-rail-icon">
-                <SearchIcon sx={{ fontSize: 20 }} />
-              </span>
-              <span className="home-rail-label">Search</span>
+    <div className="home paper-home">
+      <aside className="leftbar slim-leftbar">
+        <nav className="leftbar-rail dashboard-rail" aria-label="Dashboard">
+          {/* The workspace box (in place of search; search lives in the toolbar): the current workspace, with a menu to invite people or open settings. */}
+          <div className="dashboard-workspace-box-wrap" ref={workspaceRef}>
+            <button type="button" className="dashboard-workspace-box" aria-haspopup="menu" aria-expanded={workspaceOpen} onClick={() => setWorkspaceOpen(open => !open)}>
+              {/* Your account picture when there is one; the people icon otherwise. The arrow turns down while the menu is open. */}
+              {CURRENT_USER.avatarUrl ? <img className="dashboard-workspace-avatar" src={CURRENT_USER.avatarUrl} alt="" /> : <Users size={18} strokeWidth={1.7} />}<span>Your workspace</span><i aria-hidden="true" className={workspaceOpen ? 'is-open' : undefined}><ArrowRight size={13} strokeWidth={2.4} /></i>
             </button>
-          )}
-
-          <div className="home-rail-list">
-            {HOME_NAV_PRIMARY.map((item) => {
-              const Icon = item.icon
-              const active = nav === item.id
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  className={active ? 'home-rail-item is-on' : 'home-rail-item'}
-                  onClick={() => selectNav(item.id)}
-                  title={item.label}
-                >
-                  <span className="home-rail-pill" />
-                  <span className="home-rail-icon">
-                    <Icon sx={{ fontSize: 20 }} />
-                  </span>
-                  <span className="home-rail-label">{item.label}</span>
-                </button>
-              )
-            })}
+            {workspaceOpen && <div className="home-menu dashboard-workspace-menu" role="menu">
+              <div className="home-menu-label">Workspaces</div>
+              <button type="button" role="menuitemradio" aria-checked="true" className="is-on" onClick={() => { setWorkspaceOpen(false); setSection('Files'); setFolder('') }}><Users size={15} />Your workspace<LuCheck size={14} style={{ marginLeft: 'auto' }} /></button>
+              <button type="button" role="menuitem" onClick={() => { setWorkspaceOpen(false); setSharing(true) }}><LuPlus size={15} />Invite people…</button>
+              <button type="button" role="menuitem" onClick={() => { setWorkspaceOpen(false); setSection('Settings') }}><Settings size={15} />Workspace settings</button>
+            </div>}
           </div>
-        </div>
-
-        <div className="home-rail-bottom">
-          <button
-            type="button"
-            className="home-rail-item home-rail-theme"
-            title={theme === 'dark' ? 'Light mode' : 'Dark mode'}
-            aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-            onClick={onToggleTheme}
-          >
-            <span className="home-rail-pill" />
-            <span className="home-rail-icon">{theme === 'dark' ? <IconSun size={18} /> : <IconMoon size={18} />}</span>
-            <span className="home-rail-label">{theme === 'dark' ? 'Light' : 'Dark'}</span>
-          </button>
-          <button
-            type="button"
-            className={`home-rail-item home-rail-team${teamOpen ? ' is-on' : ''}`}
-            title="Your team"
-            aria-expanded={teamOpen}
-            onClick={() => setTeamOpen((open) => !open)}
-          >
-            <span className="home-rail-pill" />
-            <span className="home-rail-avatar" style={{ background: activeTeam.color }} aria-hidden>
-              {activeTeam.initial}
-            </span>
-            <span className="home-rail-label home-rail-team-label">
-              <span className="home-rail-team-name">{activeTeam.name}</span>
-              <KeyboardArrowDownIcon sx={{ fontSize: 14 }} />
-            </span>
-          </button>
-        </div>
-      </nav>
-
-      {teamOpen ? (
-        <div
-          className="ca-popup-backdrop home-team-backdrop"
-          data-chrome-overlay=""
-          onPointerDown={(event) => {
-            if (event.target === event.currentTarget) setTeamOpen(false)
-          }}
-        >
-          <div className="ca-popup-stage home-team-stage" data-chrome-overlay="">
-            <div
-              className="ca-popup"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="home-team-popup-title"
-              data-chrome-overlay=""
-            >
-              <div className="ca-popup-title-row">
-                <h2 id="home-team-popup-title">Your team</h2>
-                <button
-                  type="button"
-                  className="ca-popup-close"
-                  onClick={() => setTeamOpen(false)}
-                  aria-label="Close"
-                >
-                  ×
-                </button>
-              </div>
-
-              <div className="ca-recent-list" aria-label="Workspaces">
-                {HOME_TEAMS.map((team) => {
-                  const selected = team.id === activeTeamId
-                  return (
-                    <button
-                      key={team.id}
-                      type="button"
-                      className={`ca-menu-item home-team-item${selected ? ' active' : ''}`}
-                      onClick={() => {
-                        setActiveTeamId(team.id)
-                        setTeamOpen(false)
-                      }}
-                    >
-                      <span className="home-team-check" aria-hidden>
-                        {selected ? <CheckIcon sx={{ fontSize: 16 }} /> : null}
-                      </span>
-                      <span className="home-team-avatar" style={{ background: team.color }} aria-hidden>
-                        {team.initial}
-                      </span>
-                      <span className="ca-recent-label">
-                        <strong>{team.name}</strong>
-                      </span>
-                      <span className="home-team-plan">{team.plan}</span>
-                    </button>
-                  )
-                })}
-              </div>
-
-              <div className="ca-menu-divider" />
-
-              <button type="button" className="ca-menu-item">
-                <span className="home-team-create-icon" aria-hidden>
-                  <AddIcon sx={{ fontSize: 18 }} />
-                </span>
-                <span>Create new</span>
-                <span className="ca-menu-arrow" aria-hidden="true">
-                  ›
-                </span>
-              </button>
-            </div>
+          <div className="dashboard-group">
+            {([{ title: 'Recents', Icon: LuClock }] as const).map(({ title, Icon }) => (
+              <button type="button" key={title} className="dashboard-link" aria-current={section === title ? 'page' : undefined}
+                onClick={() => setSection(title)}><Icon size={16} />{title}</button>
+            ))}
           </div>
-        </div>
-      ) : null}
-
-      <div className="home-main">
-        <div className="home-scroll">
-          {composerOpen ? (
-            <section className="home-composer">
-              <div className="home-composer-head">
-                <div className="home-composer-title">
-                  <h1>Describe your idea and make it come to life</h1>
-                  <span className="home-ai-badge">AI</span>
-                </div>
-                <button
-                  type="button"
-                  className="home-composer-close"
-                  title="Dismiss"
-                  onClick={() => setComposerOpen(false)}
-                >
-                  <CloseIcon sx={{ fontSize: 18 }} />
-                </button>
-              </div>
-              <form
-                className="home-composer-box"
-                onSubmit={(event) => {
-                  event.preventDefault()
-                  submitPrompt()
-                }}
-              >
-                <input
-                  ref={promptInputRef}
-                  value={prompt}
-                  onChange={(event) => setPrompt(event.target.value)}
-                  placeholder="Build a virtual pet app with feeding and play actions."
-                  spellCheck={false}
-                />
-                <button type="submit" className={`home-make-btn${canMake ? ' is-ready' : ''}`} disabled={!canMake}>
-                  Make a file
-                  <ArrowForwardIcon sx={{ fontSize: 16 }} />
-                </button>
-              </form>
-            </section>
-          ) : null}
-
-          <div className="home-section-head">
-            <h2 className="home-section-title">
-              {nav === 'files' ? 'Files' : nav === 'archive' ? 'Archive' : nav === 'settings' ? 'Settings' : 'Recents'}
-            </h2>
-            <div className="home-layout-toggle">
-              <button
-                type="button"
-                className={layout === 'grid' ? 'is-on' : ''}
-                title="Grid"
-                onClick={() => setLayout('grid')}
-              >
-                <ViewModuleIcon sx={{ fontSize: 18 }} />
-              </button>
-              <button
-                type="button"
-                className={layout === 'list' ? 'is-on' : ''}
-                title="Show as list"
-                onClick={() => setLayout('list')}
-              >
-                <ViewListIcon sx={{ fontSize: 18 }} />
-              </button>
-            </div>
+          <div className="dashboard-group is-workspace">
+            <div className="dashboard-workspace"><Users size={16} /> Your workspace</div>
+            {([{ title: 'Files', Icon: LuLayoutGrid }, { title: 'Archive', Icon: Archive }, { title: 'Settings', Icon: Settings }] as const).map(({ title, Icon }) => (
+              <button type="button" key={title} className="dashboard-link" aria-current={section === title ? 'page' : undefined}
+                onClick={() => setSection(title)}><Icon size={16} />{title}</button>
+            ))}
           </div>
-
-          {nav === 'files' || nav === 'archive' || nav === 'settings' ? (
-            <div className="home-empty">
-              {nav === 'files' ? <DescriptionOutlinedIcon sx={{ fontSize: 28 }} /> : null}
-              {nav === 'archive' ? <Inventory2OutlinedIcon sx={{ fontSize: 28 }} /> : null}
-              {nav === 'settings' ? <SettingsOutlinedIcon sx={{ fontSize: 28 }} /> : null}
-              <p>
-                {nav === 'files'
-                  ? 'Your files will show up here'
-                  : nav === 'archive'
-                    ? 'Archived files will show up here'
-                    : 'Settings coming soon'}
-              </p>
+          <div className="dashboard-group dashboard-starred">
+            <button type="button" className="dashboard-link dashboard-starred-heading" aria-expanded={starsOpen} onClick={() => setStarsOpen(open => !open)}><LuChevronDown size={14} style={{transform:starsOpen?'none':'rotate(-90deg)'}} />Pinned</button>
+            {starsOpen && pinnedFolders.map(path => <button type="button" key={'folder:' + path} className="dashboard-link dashboard-starred-file" title={path} aria-current={section === 'Files' && folder === path ? 'page' : undefined} onClick={() => { setSection('Files'); setFolder(path) }}><Folder size={15} /><span>{path.split('/').at(-1)}</span></button>)}
+            {starsOpen && pinnedFiles.map(file => <button type="button" key={file.id} className="dashboard-link dashboard-starred-file" title={file.name} onClick={() => onOpen(file.id)}><IconFile size={15} /><span>{file.name}</span></button>)}
+            {starsOpen && !pinnedFolders.length && !pinnedFiles.length && <span className="dashboard-starred-empty">Pin files and folders for quick access</span>}
+          </div>
+          <div className="dashboard-group dashboard-rail-folders">
+            <div className="dashboard-rail-folders-head">
+              <button type="button" className="dashboard-link dashboard-starred-heading" aria-expanded={foldersOpen} onClick={() => setFoldersOpen(open => !open)}><LuChevronDown size={14} style={{transform:foldersOpen?'none':'rotate(-90deg)'}} />Folders</button>
+              <button type="button" className="dashboard-rail-folders-add" title="New folder" aria-label="New folder" onClick={() => { setSection('Files'); setFolder(''); setFolderName(''); setFolderError(''); setCreatingFolder(true) }}><LuPlus size={15} /></button>
             </div>
-          ) : sorted.length === 0 && search.trim() ? (
-            <div className="home-empty">
-              <p>No files match your search</p>
-            </div>
-          ) : sorted.length === 0 ? (
-            <div className={layout === 'list' ? 'home-labs-list' : 'home-labs-grid'}>
-              <HomeLabsCard
-                variant={layout === 'list' ? 'vert' : 'feature'}
-                tone={0}
-                seed="new"
-                badge="NEW"
-                title="Start a design"
-                description="Create a blank file and bring your idea to life on the canvas."
-                onClick={onNew}
-              />
-              {layout === 'grid' ? (
-                <div className="home-labs-row">
-                  <HomeLabsCard
-                    variant="vert"
-                    tone={1}
-                    seed="board"
-                    title="Board"
-                    metaLabel="Template"
-                    metaValue="Blank board"
-                    onClick={onNew}
-                  />
-                  <HomeLabsCard
-                    variant="vert"
-                    tone={2}
-                    seed="make"
-                    title="Make with AI"
-                    metaLabel="Template"
-                    metaValue="Generate a file"
-                    onClick={() => onCreateFromPrompt('Create an event management system with guest lists')}
-                  />
-                </div>
-              ) : (
-                <>
-                  <HomeLabsCard
-                    variant="vert"
-                    tone={1}
-                    seed="board"
-                    title="Board"
-                    metaLabel="Template"
-                    metaValue="Blank board"
-                    onClick={onNew}
-                  />
-                  <HomeLabsCard
-                    variant="vert"
-                    tone={2}
-                    seed="make"
-                    title="Make with AI"
-                    metaLabel="Template"
-                    metaValue="Generate a file"
-                    onClick={() => onCreateFromPrompt('Create an event management system with guest lists')}
-                  />
-                </>
-              )}
-            </div>
-          ) : layout === 'list' ? (
-            <div className="home-labs-list">
-              {sorted.map((file) => (
-                <HomeLabsCard
-                  key={file.id}
-                  variant="vert"
-                  tone={thumbTone(file.id)}
-                  seed={file.id}
-                  title={file.name}
-                  metaLabel="Edited"
-                  metaValue={formatEdited(file.editedAt)}
-                  owner={HOME_FILE_OWNER}
-                  isOpen
-                  thumbnailUrl={fileThumbnailUrl(file, theme)}
-                  thumbnailTheme={theme}
-                  hasThemeThumb={fileHasThemeThumbnail(file, theme)}
-                  onClick={() => onOpen(file.id)}
-                />
+            {foldersOpen && directFolders('').map(path => <div key={path} className={`dashboard-rail-folder${menu?.kind==='folder'&&menu.id===path?' is-menu-open':''}`}>
+              {renaming?.kind==='folder'&&renaming.id===path
+                ? <div className="dashboard-link dashboard-starred-file is-renaming"><Folder size={15} />{renameField('Folder name')}</div>
+                : <button type="button" className="dashboard-link dashboard-starred-file" title={path} aria-current={section === 'Files' && folder === path ? 'page' : undefined} onClick={() => { setSection('Files'); setFolder(path) }} onContextMenu={event => { event.preventDefault(); openMenu(path, 'folder', event.clientX, event.clientY - 340) }}><Folder size={15} /><span>{path}</span></button>}
+              <button type="button" className="dashboard-rail-folder-more" aria-label={`Options for ${path}`} aria-haspopup="menu" aria-expanded={menu?.kind==='folder'&&menu.id===path} onClick={event => { event.stopPropagation(); const box = event.currentTarget.getBoundingClientRect(); openMenu(path, 'folder', box.left - 8, box.top - 344) }}><LuMoreHorizontal size={16} /></button>
+            </div>)}
+            {foldersOpen && !directFolders('').length && <span className="dashboard-starred-empty">No folders yet</span>}
+          </div>
+          <button type="button" className="dashboard-new-file" onClick={() => onNew(section === 'Files' ? folder : undefined)}>New file</button>
+          <div className="dashboard-rail-profile"><SidebarProfile variant="rail" spotlightOption={false} /></div>
+        </nav>
+      </aside>
+      <main className="home-main">
+        <div className={`home-scroll${headerCompact?' has-compact-header':''}`} onScroll={event=>{const top=event.currentTarget.scrollTop;setHeaderCompact(current=>current?top>8:top>48)}}>
+          {fileSection ? <>
+          {/* A slim toolbar that stays on top (it turns white once you scroll), the Scobe tips band, then the page title. */}
+          <header className="home-head home-toolbar">
+            <div className="home-toolbar-left"><AnimatePresence initial={false}>{titleTucked&&<motion.span key="title" className="home-toolbar-title" initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} exit={{opacity:0,y:10}} transition={{duration:.22,ease:[.22,1,.36,1]}}>{section === 'Files' && folder ? folder.split('/').at(-1) : section}</motion.span>}</AnimatePresence>{section==='Files'&&folder&&<button className="dashboard-breadcrumb" type="button" onClick={()=>setFolder(folder.includes('/')?folder.slice(0,folder.lastIndexOf('/')):'')}><ArrowLeft className="dashboard-breadcrumb-arrow" size={14} strokeWidth={2.2} aria-hidden/><span>{folder.includes('/')?folder.slice(0,folder.lastIndexOf('/')):'Files'}</span></button>}</div>
+            <HomeToolbar view={fileView} onView={changeFileView} gridSize={gridSize} onGridSize={changeGridSize} sortBy={sortBy} onSort={setSortBy} filter={homeFilter} onFilter={setHomeFilter} search={search} onSearch={setSearch} />
+          </header>
+          {!folder && <HomeWelcome onNewFile={() => onNew(section === 'Files' ? folder : undefined)} />}
+          <div className="home-title">
+            <h1 ref={titleRef}>{section === 'Files' && folder ? folder.split('/').at(-1) : section}</h1>
+            <p>{section === 'Files' ? (folder ? 'The files in this folder.' : 'Every file in your workspace, organized in folders.') : 'Files you’ve worked on lately — pick up right where you left off.'}</p>
+          </div>
+          </> : section === 'Settings' ? <>
+          {/* Same slim toolbar as the file pages: the title slides into it once the page title scrolls away. */}
+          <header className="home-head home-toolbar">
+            {/* No page title here: "Settings" slides into the toolbar once you scroll (headerCompact has on/off thresholds, so it can't flicker at the top). */}
+            <div className="home-toolbar-left"><AnimatePresence initial={false}>{headerCompact&&<motion.span key="title" className="home-toolbar-title" initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} exit={{opacity:0,y:10}} transition={{duration:.22,ease:[.22,1,.36,1]}}>Settings</motion.span>}</AnimatePresence></div>
+          </header>
+          </> : section === 'Archive' ? <>
+          <header className="home-head home-toolbar">
+            <div className="home-toolbar-left"><AnimatePresence initial={false}>{titleTucked&&<motion.span key="title" className="home-toolbar-title" initial={{opacity:0,y:10}} animate={{opacity:1,y:0}} exit={{opacity:0,y:10}} transition={{duration:.22,ease:[.22,1,.36,1]}}>Archive</motion.span>}</AnimatePresence></div>
+            <HomeToolbar view={fileView} onView={changeFileView} gridSize={gridSize} onGridSize={changeGridSize} sortBy={sortBy} onSort={setSortBy} filter={homeFilter} onFilter={setHomeFilter} search={search} onSearch={setSearch} />
+          </header>
+          <div className="home-title">
+            <h1 ref={titleRef}>Archive</h1>
+            <p>Files you’ve closed — open one to bring it back.</p>
+          </div>
+          </> : <header className="home-head">
+            <div><h1 className="home-head-title">{section}</h1></div>
+          </header>}
+          {section==='Files'&&directFolders(folder).length>0&&<div className="dashboard-folders">{directFolders(folder).map(path=><div key={path} className={`dashboard-folder-wrap${starred.includes('folder:'+path)?' is-pinned':''}`} onContextMenu={event=>{event.preventDefault();openMenu(path,'folder',event.clientX,event.clientY)}}>
+            <HomeFolderCard path={path} files={files.filter(file=>file.folder===path)} theme={theme} onOpen={()=>setFolder(path)} nameField={renaming?.kind==='folder'&&renaming.id===path?renameField('Folder name'):undefined} />
+            <button type="button" className="home-file-more" aria-label={`Options for ${path.split('/').at(-1)}`} aria-haspopup="menu" aria-expanded={menu?.id===path} onClick={event=>menuFromButton(event,path,'folder')}><LuMoreHorizontal size={18}/></button>
+            {starred.includes('folder:'+path)&&<span className="home-pin-notch" title="Pinned" aria-label="Pinned"><LuPin size={14}/></span>}
+          </div>)}</div>}
+          {fileSection && (visible.length ? (
+            <div className={`home-grid${fileView==='list'?' is-list-view':''}`} style={fileView==='list'?undefined:{gridTemplateColumns:`repeat(${GRID_COLUMNS[gridSize]}, minmax(0, 1fr))`}}>
+              {visible.map(file => (
+                <div className={`home-file-card-wrap${starred.includes(file.id)?' is-pinned':''}`} key={file.id}><HomeFileCard file={file} theme={theme} onOpen={() => onOpen(file.id)} nameField={renaming?.kind==='file'&&renaming.id===file.id?renameField('File name'):undefined} onContextMenu={event => { event.preventDefault(); openMenu(file.id,'file',event.clientX,event.clientY) }} /><button type="button" className="home-file-more" aria-label={`Options for ${file.name}`} aria-haspopup="menu" aria-expanded={menu?.id===file.id}
+                  onClick={event=>menuFromButton(event,file.id,'file')}><LuMoreHorizontal size={18}/></button>
+                <label className={`home-file-select${selected.includes(file.id)?' is-on':''}`} title="Select"><input type="checkbox" checked={selected.includes(file.id)} onChange={()=>setSelected(list=>list.includes(file.id)?list.filter(id=>id!==file.id):[...list,file.id])} aria-label={`Select ${file.name}`}/><span aria-hidden="true">{selected.includes(file.id)&&<LuCheck size={12} strokeWidth={3}/>}</span></label>
+                {starred.includes(file.id)&&<span className="home-pin-notch" title="Pinned" aria-label="Pinned"><LuPin size={14}/></span>}</div>
               ))}
             </div>
           ) : (
-            <div className="home-labs-grid">
-              {featured ? (
-                <HomeLabsCard
-                  variant="feature"
-                  tone={thumbTone(featured.id)}
-                  seed={featured.id}
-                  badge="RECENT"
-                  title={featured.name}
-                  description={`Edited ${formatEdited(featured.editedAt)}. Jump back in and keep designing.`}
-                  owner={HOME_FILE_OWNER}
-                  isOpen
-                  thumbnailUrl={fileThumbnailUrl(featured, theme)}
-                  thumbnailTheme={theme}
-                  hasThemeThumb={fileHasThemeThumbnail(featured, theme)}
-                  onClick={() => onOpen(featured.id)}
-                />
-              ) : null}
-
-              {(secondary.length > 0 || sorted.length <= 1) && (
-                <div className="home-labs-row">
-                  {secondary.map((file) => (
-                    <HomeLabsCard
-                      key={file.id}
-                      variant="vert"
-                      tone={thumbTone(file.id)}
-                      seed={file.id}
-                      title={file.name}
-                      metaLabel="Edited"
-                      metaValue={formatEdited(file.editedAt)}
-                      owner={HOME_FILE_OWNER}
-                      isOpen
-                      thumbnailUrl={fileThumbnailUrl(file, theme)}
-                      thumbnailTheme={theme}
-                      hasThemeThumb={fileHasThemeThumbnail(file, theme)}
-                      onClick={() => onOpen(file.id)}
-                    />
-                  ))}
-                  {secondary.length < 2 ? (
-                    <HomeLabsCard
-                      variant="vert"
-                      tone={(secondary.length + 1) % 5}
-                      seed={`new-${secondary.length}`}
-                      title="New file"
-                      metaLabel="Create"
-                      metaValue="Start from scratch"
-                      onClick={onNew}
-                    />
-                  ) : null}
-                  {secondary.length === 0 ? (
-                    <HomeLabsCard
-                      variant="vert"
-                      tone={3}
-                      seed="ai"
-                      title="Make with AI"
-                      metaLabel="Create"
-                      metaValue="Generate a starting point"
-                      onClick={() => onCreateFromPrompt('Create a landing page with a hero and features')}
-                    />
-                  ) : null}
+            <p className="home-empty">{query ? 'No files match your search.' : 'No files yet.'}</p>
+          ))}
+          {/* Archive: closed files as the same cards as Recents; open one to bring it back. */}
+          {section === 'Archive' && (archivedVisible.length ? (
+            <div className={`home-grid${fileView==='list'?' is-list-view':''}`} style={fileView==='list'?undefined:{gridTemplateColumns:`repeat(${GRID_COLUMNS[gridSize]}, minmax(0, 1fr))`}}>
+              {archivedVisible.map(closed => {
+                const known = files.find(item => item.id === closed.id)
+                const file: ProjectFile = { ...archivedThumbs[closed.id], ...known, id: closed.id, name: closed.name, editedAt: closed.closedAt }
+                return <div className="home-file-card-wrap" key={closed.id}>
+                  <HomeFileCard file={file} theme={theme} onOpen={() => void onReopen(closed.id).catch(() => {})} onContextMenu={event => { event.preventDefault(); openMenu(closed.id, 'archived', event.clientX, event.clientY) }} />
+                  <button type="button" className="home-file-more" aria-label={`Options for ${closed.name}`} aria-haspopup="menu" aria-expanded={menu?.id===closed.id} onClick={event=>menuFromButton(event,closed.id,'archived')}><LuMoreHorizontal size={18}/></button>
+                  <label className={`home-file-select${selected.includes(closed.id)?' is-on':''}`} title="Select"><input type="checkbox" checked={selected.includes(closed.id)} onChange={()=>setSelected(list=>list.includes(closed.id)?list.filter(id=>id!==closed.id):[...list,closed.id])} aria-label={`Select ${closed.name}`}/><span aria-hidden="true">{selected.includes(closed.id)&&<LuCheck size={12} strokeWidth={3}/>}</span></label>
                 </div>
-              )}
-
-              {rest.length > 0 ? (
-                <div className="home-labs-more">
-                  {rest.map((file) => (
-                    <HomeLabsCard
-                      key={file.id}
-                      variant="vert"
-                      tone={thumbTone(file.id)}
-                      seed={file.id}
-                      title={file.name}
-                      metaLabel="Edited"
-                      metaValue={formatEdited(file.editedAt)}
-                      owner={HOME_FILE_OWNER}
-                      isOpen
-                      thumbnailUrl={fileThumbnailUrl(file, theme)}
-                      thumbnailTheme={theme}
-                      hasThemeThumb={fileHasThemeThumbnail(file, theme)}
-                      onClick={() => onOpen(file.id)}
-                    />
-                  ))}
-                </div>
-              ) : null}
+              })}
             </div>
-          )}
+          ) : <p className="home-empty">{query && closedFiles.length ? 'No archived files match your search.' : 'No closed files yet.'}</p>)}
+          {section === 'Settings' && <HomeSettings theme={theme} onToggleTheme={onToggleTheme} onInvite={() => setSharing(true)} />}
         </div>
-      </div>
+      </main>
+{(moveFile||creatingFolder)&&createPortal(<div className="dashboard-modal-backdrop" onPointerDown={e=>{if(e.target===e.currentTarget){setMoveFile(null);setCreatingFolder(false)}}}><section className="dashboard-folder-dialog" role="dialog" aria-modal="true" aria-label={moveFile?(moveFile.startsWith('folder:')?'Move folder':'Move file'):'New folder'}><h2>{moveFile?`Move ${moveFile.startsWith('folder:')?moveFile.slice(7).split('/').at(-1):files.find(file=>file.id===moveFile)?.name||'file'}`:'New folder'}</h2>{moveFile&&<><div className="dashboard-folder-crumbs"><button type="button" onClick={()=>setDestination('')}><LuLayoutGrid size={16}/>Files</button>{destination.split('/').filter(Boolean).map((part,index,parts)=><span key={index}> / <button type="button" onClick={()=>setDestination(parts.slice(0,index+1).join('/'))}>{part}</button></span>)}</div><div className="dashboard-folder-list">{creatingFolder&&<form id="dashboard-create-folder" onSubmit={e=>{e.preventDefault();createFolder()}}><label>Folder name<input autoFocus value={folderName} onChange={e=>setFolderName(e.target.value)} placeholder="Untitled folder"/></label>{folderError&&<p role="alert">{folderError}</p>}</form>}{destination&&<button type="button" className="dashboard-folder-back" onClick={()=>setDestination(destination.includes('/')?destination.slice(0,destination.lastIndexOf('/')):'')}><LuChevronRight size={14} style={{transform:'rotate(180deg)'}}/>Back to {destination.includes('/')?destination.split('/').at(-2):'Files'}</button>}{directFolders(destination).filter(path=>!(moveFile?.startsWith('folder:')&&inFolder(path,moveFile.slice(7)))).map(path=><button type="button" key={path} onClick={()=>setDestination(path)}><Folder size={17}/>{path.split('/').at(-1)}<LuChevronRight size={14}/></button>)}{files.filter(file=>(file.folder||'')===destination).map(file=><div className="dashboard-folder-file" key={file.id}><IconFile size={16}/>{file.name}</div>)}{!directFolders(destination).length&&!files.some(file=>(file.folder||'')===destination)&&<p>This folder is empty.</p>}</div></>}{creatingFolder&&!moveFile&&<form id="dashboard-create-folder" onSubmit={e=>{e.preventDefault();createFolder()}}><label>Folder name<input autoFocus value={folderName} onChange={e=>setFolderName(e.target.value)} placeholder="Untitled folder"/></label>{folderError&&<p role="alert">{folderError}</p>}</form>}<footer>{moveFile&&!creatingFolder&&<button type="button" onClick={()=>{setCreatingFolder(true);setFolderName('');setFolderError('')}}><LuPlus size={16}/>New folder</button>}<span/><button type="button" onClick={()=>{if(creatingFolder&&moveFile)setCreatingFolder(false);else{setMoveFile(null);setCreatingFolder(false)}}}>Cancel</button>{creatingFolder?<button type="submit" form="dashboard-create-folder">Create folder</button>:<button type="button" onClick={()=>{if(moveFile?.startsWith('folder:'))moveFolder(moveFile.slice(7),destination);else if(moveFile)onFileAction(moveFile,'Move to…',destination);setMoveFile(null)}}>Move here</button>}</footer></section></div>,document.body)}
+      {selected.length>0&&section==='Archive'&&createPortal(<div className="home-select-bar" role="toolbar" aria-label="Selected archived files"><span>{selected.length} selected</span><button type="button" onClick={()=>{const ids=selected.filter(id=>closedFiles.some(f=>f.id===id));setSelected([]);void ids.reduce((done,id)=>done.then(()=>onReopen(id)).catch(()=>{}),Promise.resolve())}}><LuArchiveRestore size={14}/>Restore</button><button type="button" className="is-danger" onClick={()=>{const ids=selected.filter(id=>closedFiles.some(f=>f.id===id));if(ids.length&&window.confirm(`Delete ${ids.length} archived file${ids.length===1?'':'s'} permanently? This can’t be undone.`)){onDeleteClosed(ids);setSelected([])}}}><LuTrash2 size={14}/>Delete</button><button type="button" aria-label="Clear selection" onClick={()=>setSelected([])}><LuX size={14}/></button></div>,document.body)}
+      {selected.length>0&&section!=='Archive'&&createPortal(<div className="home-select-bar" role="toolbar" aria-label="Selected files"><span>{selected.length} selected</span><button type="button" onClick={()=>{selected.forEach(id=>{if(!starred.includes(id))toggleStar(id)});setSelected([])}}><LuPin size={14}/>Pin</button><button type="button" onClick={()=>{selected.forEach(id=>onFileAction(id,'Duplicate'));setSelected([])}}><LuCopy size={14}/>Duplicate</button><button type="button" className="is-danger" onClick={()=>{selected.forEach(id=>onFileAction(id,'Archive'));setSelected([])}}><LuArchive size={14}/>Archive</button><button type="button" aria-label="Clear selection" onClick={()=>setSelected([])}><LuX size={14}/></button></div>,document.body)}
+      {sharing&&<InviteMembersDialog onClose={()=>setSharing(false)}/>}
+      {menu && createPortal(<div ref={menuRef} className="home-file-context home-file-menu" role="menu" aria-label={menu.kind==='folder'?'Folder options':'File options'} style={{left:menu.x,top:menu.y}} onContextMenu={e=>e.preventDefault()}>
+        <FileMenuItems kind={menu.kind} pinned={starred.includes(menu.kind==='folder'?'folder:'+menu.id:menu.id)} onRun={action=>{
+          const {id,kind}=menu
+          setMenu(null)
+          // an archived file: open or restore it, pin it, share or link it, or download its saved copy
+          if(kind==='archived'){
+            if(action==='Open'||action==='Open in new tab'||action==='Restore')void onReopen(id).catch(()=>{})
+            else if(action==='Pin')toggleStar(id)
+            else if(action==='Delete'){const name=closedFiles.find(f=>f.id===id)?.name||'this file';if(window.confirm(`Delete “${name}” permanently? This can’t be undone.`))onDeleteClosed([id])}
+            else if(action==='Share')setSharing(true)
+            else if(action==='Copy link')void navigator.clipboard.writeText('vanta://file/'+id).catch(()=>{})
+            else if(action==='Download')void loadClosedFile(id).then(record=>{if(!record)return;const payload={scobe:1,name:record.file.name,exportedAt:new Date().toISOString(),nodes:record.nodes,pages:record.pages,variables:record.variables};const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));const link=document.createElement('a');link.href=url;link.download=(record.file.name.replace(/[^a-z0-9 _-]/gi,'').trim()||'Untitled')+'.scobe.json';link.click();window.setTimeout(()=>URL.revokeObjectURL(url),1000)}).catch(()=>{})
+            return
+          }
+          if(action==='Rename'){startRename(id,kind);return}
+          if(action==='Pin'){toggleStar(kind==='folder'?'folder:'+id:id);return}
+          if(kind==='folder'){
+            if(action==='Open'||action==='Edit'){setSection('Files');setFolder(id)}
+            else if(action==='Share')setSharing(true)
+            else if(action==='Copy link'){void navigator.clipboard.writeText('scobe://folder/'+encodeURIComponent(id)).catch(()=>{})}
+            else if(action==='Move to…'){setMoveFile('folder:'+id);setDestination(folderParent(id));setCreatingFolder(false)}
+            else if(action==='New folder'){setSection('Files');setFolder(id);setFolderName('');setFolderError('');setCreatingFolder(true)}
+            else if(action==='Delete')deleteFolder(id)
+            return
+          }
+          const target=files.find(f=>f.id===id)
+          if(action==='Move to…'){setMoveFile(id);setDestination(target?.folder||'');setCreatingFolder(false);return}
+          if(action==='Share'){setSharing(true);return}
+          onFileAction(id,action)
+        }}/>
+      </div>,document.body)}
     </div>
   )
 }
 
-function HomeLabsCard({
-  variant,
-  tone,
-  seed,
-  badge,
-  title,
-  description,
-  metaLabel,
-  metaValue,
-  owner,
-  isOpen = false,
-  thumbnailUrl,
-  thumbnailTheme = 'light',
-  hasThemeThumb = true,
-  onClick
-}: {
-  variant: 'feature' | 'vert'
-  tone: number
-  seed: string
-  badge?: string
-  title: string
-  description?: string
-  metaLabel?: string
-  metaValue?: string
-  owner?: { name: string; initial: string; color: string; avatarUrl?: string }
-  isOpen?: boolean
-  thumbnailUrl?: string
-  thumbnailTheme?: 'light' | 'dark'
-  hasThemeThumb?: boolean
-  onClick: () => void
-}) {
-  const ownerChip = owner ? (
-    <span
-      className="home-labs-owner"
-      aria-label={owner.name}
-      tabIndex={0}
-      onClick={(event) => event.stopPropagation()}
-    >
-      <span className="home-labs-owner-avatar" style={{ background: owner.color }} aria-hidden>
-        {owner.avatarUrl ? <img src={owner.avatarUrl} alt="" /> : owner.initial}
-      </span>
-      <span className="home-labs-owner-name">{owner.name}</span>
-    </span>
-  ) : null
+function HomeFolderCard({path,files,theme,onOpen,nameField}:{path:string;files:ProjectFile[];theme:'light'|'dark';onOpen:()=>void;nameField?:ReactNode}) {
+  const previews=[...files].sort((a,b)=>(b.editedAt||0)-(a.editedAt||0)).slice(0,3)
+  const Root = (nameField ? 'div' : 'button') as 'button'
+  return <Root type={nameField?undefined:'button'} className={`dashboard-folder-card${nameField?' is-renaming':''}`} onClick={nameField?undefined:onOpen}>
+    <Folder size={24}/>{nameField||<strong>{path.split('/').at(-1)}</strong>}<span className="dashboard-folder-count">{files.length} {files.length===1?'file':'files'}</span>
+    {previews.length>0&&<span className="dashboard-folder-previews" aria-hidden="true">{previews.map((file,index)=>{
+      const src=fileThumbnailUrl(file,theme)
+      return <span className="dashboard-folder-preview" key={file.id} style={{'--preview-index':index} as CSSProperties}>{src?<img src={src} alt="" loading="lazy" decoding="async" draggable={false}/>:<IconFile size={20}/>}</span>
+    })}</span>}
+  </Root>
+}
 
+function HomeFileCard({ file, theme, onOpen, onContextMenu, nameField }: {
+  nameField?: ReactNode
+  onContextMenu: (event: React.MouseEvent<HTMLButtonElement>) => void
+  file: ProjectFile
+  theme: 'light' | 'dark'
+  onOpen: () => void
+}) {
+  const preview = PLACEHOLDER_COVERS ? placeholderCover(file.id) : fileThumbnailUrl(file, theme)
+  const Root = (nameField ? 'div' : 'button') as 'button'
   return (
-    <button
-      type="button"
-      className={`home-labs-card home-labs-card-${variant}${isOpen ? ' is-open' : ''}`}
-      onClick={onClick}
-    >
-      <div className={`home-labs-media tone-${tone % 5}`}>
-        {thumbnailUrl ? (
-          <img
-            className="home-labs-shot"
-            key={`${thumbnailTheme}-${thumbnailUrl.slice(0, 64)}`}
-            src={thumbnailUrl}
-            alt=""
-            draggable={false}
-          />
-        ) : (
-          <FileThumbPreview seed={seed} name={title} />
-        )}
-      </div>
-      <div className="home-labs-body">
-        <div className="home-labs-copy">
-          {badge ? <span className="home-labs-badge">{badge}</span> : null}
-          <h2>{title}</h2>
-          {description ? <p>{description}</p> : null}
-          {metaLabel || metaValue ? (
-            <div className="home-labs-meta">
-              {metaLabel ? <span className="home-labs-meta-label">{metaLabel}</span> : null}
-              {metaValue ? <span className="home-labs-meta-value">{metaValue}</span> : null}
-            </div>
-          ) : null}
-        </div>
-      </div>
-      {ownerChip}
-    </button>
+    <Root type={nameField ? undefined : 'button'} className={`home-file-card${nameField ? ' is-renaming' : ''}`} onClick={nameField ? undefined : onOpen} onContextMenu={onContextMenu}>
+      <span className="home-file-preview">
+        {preview && <img className={PLACEHOLDER_COVERS ? 'is-cover' : undefined} src={preview} alt="" loading="lazy" decoding="async" draggable={false} />}
+      </span>
+      <span className="home-file-caption">
+        {nameField || <strong>{file.name}</strong>}
+        {/* Folder, when edited, and who: the same line under every card. */}
+        <span className="home-file-meta">
+          <b>{file.folder ? file.folder.split('/').at(-1) : 'Drafts'}</b>
+          <time>{formatEdited(file.editedAt)}</time>
+          <span className="home-file-owner" style={{ background: CURRENT_USER.color }} aria-label={CURRENT_USER.name}>{CURRENT_USER.avatarUrl ? <img src={CURRENT_USER.avatarUrl} alt="" /> : CURRENT_USER.initial}</span>
+        </span>
+      </span>
+    </Root>
   )
 }
 
@@ -2520,12 +2551,16 @@ export function NewTabScreen({
   theme,
   onNewFile,
   onBrowse,
+  onToggleTheme,
+  onOpenRailTab,
   onOpen
 }: {
   files: ProjectFile[]
   theme: 'light' | 'dark'
   onNewFile: () => void
   onBrowse: () => void
+  onToggleTheme: () => void
+  onOpenRailTab: (tab: RailTab) => void
   onOpen: (id: string) => void
 }) {
   const [search, setSearch] = useState('')
@@ -2550,15 +2585,26 @@ export function NewTabScreen({
   }, [onNewFile])
 
   return (
-    <div className="new-tab">
-      <div className="new-tab-inner">
+    <div className="new-file-workspace">
+      <aside className="leftbar slim-leftbar">
+        <WorkspaceRail tab="file" theme={theme} onToggleTheme={onToggleTheme} canOpenFile={files.length > 0}
+          onTab={tab => {
+            if (tab === 'file') onBrowse()
+            else if (tab === 'search') searchRef.current?.focus()
+            else onOpenRailTab(tab)
+          }}
+        />
+      </aside>
+      <main className="new-tab">
+        <div className="new-tab-inner">
+          <h1 className="new-file-heading">New file</h1>
         <div className="new-tab-actions">
-          <button type="button" className="new-tab-btn is-primary" onClick={onNewFile}>
-            New file
+          <button type="button" className="new-tab-btn" onClick={onNewFile}>
+            <LuPlus size={15} /> Create file
             <span className="new-tab-shortcut">Ctrl + N</span>
           </button>
           <button type="button" className="new-tab-btn" onClick={onBrowse}>
-            Browse all files
+            <LuLayoutGrid size={15} /> Browse all files
           </button>
         </div>
 
@@ -2574,6 +2620,7 @@ export function NewTabScreen({
           <span className="new-tab-search-hint">Ctrl+F</span>
         </label>
 
+        <h2 className="new-file-list-heading">{search.trim() ? 'Search results' : 'Recent files'}</h2>
         <div className="new-tab-list">
           {sorted.map((file) => {
             const thumb = fileThumbnailUrl(file, theme)
@@ -2593,7 +2640,7 @@ export function NewTabScreen({
               </span>
               <span className="new-tab-row-name">{file.name}</span>
               <span className="new-tab-row-avatar" style={{ background: CURRENT_USER.color }} aria-hidden>
-                {CURRENT_USER.initial}
+                {CURRENT_USER.avatarUrl ? <img src={CURRENT_USER.avatarUrl} alt="" /> : CURRENT_USER.initial}
               </span>
               <span className="new-tab-row-time">{formatEdited(file.editedAt)}</span>
             </button>
@@ -2603,7 +2650,8 @@ export function NewTabScreen({
             <p className="new-tab-empty">{search.trim() ? 'No files match your search' : 'No recent files yet'}</p>
           ) : null}
         </div>
-      </div>
+        </div>
+      </main>
     </div>
   )
 }
@@ -2628,14 +2676,18 @@ function FileThumbPreview({ seed, name }: { seed: string; name: string }) {
   )
 }
 
-function SidebarProfile() {
+function SidebarProfile({ showName = false, spotlightOption = true, compact = false, variant }: { showName?: boolean; spotlightOption?: boolean; compact?: boolean; variant?: 'rail' } = {}) {
   const [open,setOpen]=useState(false)
+  // Signed-in account for the menu: "Signed in as …" and Log out.
+  const [account,setAccount]=useState<{enabled:boolean;signedIn:boolean;email:string}|null>(null)
+  useEffect(()=>{const read=()=>{void window.vanta.cloudStatus().then(setAccount).catch(()=>undefined)};read();window.addEventListener('scobe:cloud-auth-changed',read);return()=>window.removeEventListener('scobe:cloud-auth-changed',read)},[])
+  const logOut=async()=>{setOpen(false);setAccount(await window.vanta.cloudSignOut());window.dispatchEvent(new Event('scobe:cloud-auth-changed'))}
   const [spotlight,setSpotlight]=useState(false)
-  const [position,setPosition]=useState({left:0,top:0})
+  const [position,setPosition]=useState<{left:number;top?:number;bottom?:number}>({left:0,top:0})
   const trigger=useRef<HTMLButtonElement>(null)
   const popup=useRef<HTMLDivElement>(null)
   const reduceMotion=useReducedMotion()
-  const place=()=>{const rect=trigger.current?.getBoundingClientRect();if(rect)setPosition({left:Math.max(8,Math.min(window.innerWidth-268,rect.right-260)),top:rect.bottom+8})}
+  const place=()=>{const rect=trigger.current?.getBoundingClientRect();if(!rect)return;if(variant==='rail'){const side=(trigger.current?.closest('aside, .leftbar, .dashboard-rail') as HTMLElement|null)?.getBoundingClientRect();setPosition({left:Math.max(8,(side?side.right:rect.right)+8),bottom:Math.max(8,window.innerHeight-rect.bottom)});return}setPosition({left:Math.max(8,Math.min(window.innerWidth-268,rect.right-260)),top:rect.bottom+8})}
   useEffect(()=>{
     if(!open)return
     place()
@@ -2647,10 +2699,19 @@ function SidebarProfile() {
   useEffect(()=>{document.body.classList.toggle('scobe-local-spotlight',spotlight);return()=>document.body.classList.remove('scobe-local-spotlight')},[spotlight])
   const avatar=<span className="sidebar-profile-avatar" style={{background:CURRENT_USER.color}}>{CURRENT_USER.avatarUrl?<img src={CURRENT_USER.avatarUrl} alt=""/>:CURRENT_USER.initial}</span>
   return <div className="rightbar-avatars">
-    <button ref={trigger} type="button" className="sidebar-profile-trigger" aria-label="Your profile" aria-expanded={open} aria-haspopup="dialog" onClick={()=>{place();setOpen(value=>!value)}}>{avatar}<span className="sidebar-profile-chevron"><IconCaret size={12}/></span></button>
-    {createPortal(<AnimatePresence>{open&&<motion.div ref={popup} className="sidebar-profile-popup" data-chrome-overlay="" role="dialog" aria-label="Your profile" style={position} initial={{opacity:0,y:reduceMotion?0:-4,scale:reduceMotion?1:.99}} animate={{opacity:1,y:0,scale:1}} exit={{opacity:0}} transition={{duration:.15}}>
-      <div className="sidebar-profile-person">{avatar}<span>{CURRENT_USER.name} <span className="sidebar-profile-you">(You)</span></span></div>
-      <button type="button" className="sidebar-profile-spotlight" aria-pressed={spotlight} title="Highlight your local canvas" onClick={()=>{setSpotlight(value=>!value);setOpen(false)}}>{spotlight?'Stop spotlight':'Spotlight me'}</button>
+    {variant==='rail'
+      // Only the ••• button opens the profile menu; the avatar and name are just a label.
+      ?<div className="rail-profile is-static">{avatar}<span className="rail-profile-name">{CURRENT_USER.name}</span><button ref={trigger} type="button" className="rail-profile-more-btn" aria-label="Your profile" aria-expanded={open} aria-haspopup="dialog" onClick={()=>{place();setOpen(value=>!value)}}><LuMoreHorizontal size={19} className="rail-profile-more"/></button></div>
+      :<button ref={trigger} type="button" className={`sidebar-profile-trigger${compact?' is-compact':''}`} aria-label="Your profile" aria-expanded={open} aria-haspopup="dialog" onClick={()=>{place();setOpen(value=>!value)}}>{avatar}{showName && <span className="home-profile-name">{CURRENT_USER.name}</span>}<span className="sidebar-profile-chevron"><IconCaret size={12}/></span></button>}
+    {createPortal(<AnimatePresence>{open&&<motion.div ref={popup} className={`sidebar-profile-popup${spotlightOption?'':' is-account'}${variant==='rail'?' is-rail':''}`} data-chrome-overlay="" role="dialog" aria-label="Your profile" style={position} initial={{opacity:0,y:reduceMotion?0:-4,scale:reduceMotion?1:.99}} animate={{opacity:1,y:0,scale:1}} exit={{opacity:0}} transition={{duration:.15}}>
+      {spotlightOption&&<div className="sidebar-profile-person">{avatar}<span>{CURRENT_USER.name} <span className="sidebar-profile-you">(You)</span></span></div>}
+      {account?.enabled&&(account.signedIn
+        ?<div className="sidebar-profile-account"><span>Signed in as</span><b title={account.email}>{account.email}</b></div>
+        :<div className="sidebar-profile-account"><span>Not signed in</span></div>)}
+      {spotlightOption&&<button type="button" className="sidebar-profile-spotlight" aria-pressed={spotlight} title="Highlight your local canvas" onClick={()=>{setSpotlight(value=>!value);setOpen(false)}}>{spotlight?'Stop spotlight':'Spotlight me'}</button>}
+      {account?.enabled&&<><div className="sidebar-profile-divider"/>{account.signedIn
+        ?<button type="button" className="sidebar-profile-item" onClick={()=>void logOut()}>Log out</button>
+        :<button type="button" className="sidebar-profile-item" onClick={()=>{setOpen(false);window.dispatchEvent(new Event(OPEN_CLOUD_ACCOUNT))}}>Sign in</button>}</>}
     </motion.div>}</AnimatePresence>,document.body)}
   </div>
 }

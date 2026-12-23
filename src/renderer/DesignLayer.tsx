@@ -1,7 +1,13 @@
+import {VectorPointOverlay} from './VectorPathEditing'
+import { paintedVectorMarkup } from './iconVectors'
+import { roundedPolygonPath, polygonPoints, starPoints } from '../shared/polygonGeometry'
+import { ellipseOutline, hasEllipseArc } from '../shared/ellipseGeometry'
 import { Fragment, createContext, useContext, useEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { AutoLayoutAlign, AutoLayoutJustify, DesignNode, DesignTool, PathPoint } from '../shared/types'
 import { getCommentPerson } from '../shared/comments'
+import { CommentAvatar } from './CommentOverlays'
+import { useAccountProfile } from './accountProfile'
 import { cssBlendMode, cssIsolation } from '../shared/blendModes'
 import { blurRadius, getNodeEffects } from '../shared/effects'
 import {
@@ -24,6 +30,7 @@ import { ShaderHandles } from './ShaderHandles'
 import { useShaderEdit } from './shaderEdit'
 import { layoutGridBands } from '../shared/layoutGrids'
 import { getNodePaints, gradientCss } from '../shared/paint'
+import { sanitizeSvg } from '../shared/svgMarkup'
 import {
   borderRadiusCss,
   clampCornerRadii,
@@ -98,13 +105,13 @@ function LiveSvg({
   style?: CSSProperties
 }) {
   const host = useRef<HTMLDivElement>(null)
-  const svg = markup.trim()
+  const previousMarkup = useRef('')
+  const svg = useMemo(() => sanitizeSvg(markup), [markup])
   useEffect(() => {
     const el = host.current
     if (!el || !svg) return
-    if (el.dataset.svgLen === String(svg.length) && el.dataset.svgHead === svg.slice(0, 64)) return
-    el.dataset.svgLen = String(svg.length)
-    el.dataset.svgHead = svg.slice(0, 64)
+    if (previousMarkup.current === svg) return
+    previousMarkup.current = svg
     el.innerHTML = svg
   }, [svg])
   if (!svg) return null
@@ -206,7 +213,7 @@ function SelectionChrome({
       : undefined
   return createPortal(
     <div
-      className={`design-chrome${node.type === 'text' ? ' is-text' : ''}${outline ? ' has-outline' : ''}${thin ? ' is-thin' : ''}`}
+      className={`design-chrome${node.componentDefinition || node.componentInstance || node.componentSet ? ' is-component' : ''}${node.type === 'text' ? ' is-text' : ''}${outline ? ' has-outline' : ''}${thin ? ' is-thin' : ''}`}
       style={{
         left: box.x,
         top: box.y,
@@ -255,6 +262,102 @@ function parentFirstPaintOrder(nodes: DesignNode[]): DesignNode[] {
   // Broken or cyclic imported trees still render once without recursion loops.
   for (const node of nodes) visit(node)
   return result
+}
+
+const maskCache = new WeakMap<DesignNode[], Map<string, DesignNode>>()
+
+/** Sibling → nearest visible mask beneath it in the same parent (Figma "Use as mask" scope). */
+function directMasks(allNodes: DesignNode[]): Map<string, DesignNode> {
+  const cached = maskCache.get(allNodes)
+  if (cached) return cached
+  const masks = new Map<string, DesignNode>()
+  if (allNodes.some((node) => node.isMask)) {
+    for (const siblings of childIndexOf(allNodes).values()) {
+      let active: DesignNode | null = null
+      for (const sibling of siblings) {
+        if (sibling.isMask && sibling.visible !== false) {
+          active = sibling
+          continue
+        }
+        if (active) masks.set(sibling.id, active)
+      }
+    }
+  }
+  maskCache.set(allNodes, masks)
+  return masks
+}
+
+/**
+ * A live page in Design sits in a frame-sized box (`repositoryViewport`) and scrolls inside it. Layers are drawn as
+ * flat siblings, so CSS overflow can't hide what's past the box: clip each layer inside it to the box's rectangle.
+ */
+function repositoryViewportClip(
+  node: DesignNode,
+  box: { x?: number; y?: number; width: number; height: number },
+  allNodes?: DesignNode[]
+): string | undefined {
+  if (!allNodes || !node.parentId || !node.liveSourceFrame) return undefined
+  const byId = nodeIndexOf(allNodes)
+  let current = byId.get(node.parentId)
+  const seen = new Set<string>()
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id)
+    if (current.repositoryViewport) {
+      const rect = resolveWorldRect(current, allNodes)
+      const x = box.x ?? 0, y = box.y ?? 0
+      return `inset(${rect.y - y}px ${x + box.width - (rect.x + rect.width)}px ${y + box.height - (rect.y + rect.height)}px ${rect.x - x}px)`
+    }
+    current = current.parentId ? byId.get(current.parentId) : undefined
+  }
+  return undefined
+}
+
+function maskClipPath(
+  node: DesignNode,
+  box: { x?: number; y?: number; width: number; height: number },
+  allNodes?: DesignNode[]
+): string | undefined {
+  if (!allNodes || node.isMask) return undefined
+  const masks = directMasks(allNodes)
+  if (!masks.size) return undefined
+  const byId = nodeIndexOf(allNodes)
+  let current: DesignNode | undefined = node
+  let mask: DesignNode | undefined
+  const seen = new Set<string>()
+  while (current && !seen.has(current.id)) {
+    seen.add(current.id)
+    mask = masks.get(current.id)
+    if (mask) break
+    current = current.parentId ? byId.get(current.parentId) : undefined
+  }
+  if (!mask) return undefined
+  const rect = resolveWorldRect(mask, allNodes)
+  const left = rect.x - (box.x ?? 0)
+  const top = rect.y - (box.y ?? 0)
+  const { width, height } = rect
+  if (mask.type === 'ellipse') {
+    return `ellipse(${width / 2}px ${height / 2}px at ${left + width / 2}px ${top + height / 2}px)`
+  }
+  const outline = shapeOutlinePath(mask, width, height)
+  if (outline && left === 0 && top === 0) {
+    return `path(${outline.evenOdd ? 'evenodd, ' : ''}${JSON.stringify(outline.d)})`
+  }
+  const r = clampCornerRadii(resolveCornerRadii(mask, 0), width, height)
+  const x2 = left + width
+  const y2 = top + height
+  const d = [
+    `M${left + r.tl},${top}`,
+    `H${x2 - r.tr}`,
+    r.tr ? `A${r.tr},${r.tr} 0 0 1 ${x2},${top + r.tr}` : '',
+    `V${y2 - r.br}`,
+    r.br ? `A${r.br},${r.br} 0 0 1 ${x2 - r.br},${y2}` : '',
+    `H${left + r.bl}`,
+    r.bl ? `A${r.bl},${r.bl} 0 0 1 ${left},${y2 - r.bl}` : '',
+    `V${top + r.tl}`,
+    r.tl ? `A${r.tl},${r.tl} 0 0 1 ${left + r.tl},${top}` : '',
+    'Z'
+  ].join(' ')
+  return `path(${JSON.stringify(d)})`
 }
 
 function isShownInTree(node: DesignNode, byId: Map<string, DesignNode>): boolean {
@@ -665,10 +768,10 @@ export function DesignLayer({
   // The layer being cropped shows the crop editor instead of its selection chrome.
   const selected = new Set(crop ? selectedIds.filter((id) => id !== crop.nodeId) : selectedIds)
   const multiChrome = selectedIds.length + peerSelectedCount > 1
-  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes])
   const revealing = new Set([...(revealIds || []), ...(revealId ? [revealId] : [])])
   const building = new Set(buildingIds || [])
-  const renderList = parentFirstPaintOrder([...nodes, draft].filter((node): node is DesignNode => Boolean(node)))
+  const renderList = useMemo(() => parentFirstPaintOrder(draft ? [...nodes, draft] : nodes), [nodes, draft])
   const strokeSlots = liftedStrokeSlots(renderList, selected, byId)
   const group = selectedIds.length > 1 ? unionWorldBounds(nodes.filter((node) => selected.has(node.id)), nodes) : null
   const spacing = tool === 'pointer' && selectedIds.length >= 1 ? measureSelectionGaps(nodes, selectedIds) : null
@@ -730,11 +833,11 @@ export function DesignLayer({
       </svg>
       {renderList.map((node, index) => {
         const strokes = strokeSlots.get(index)
-        const hidden = node.type === 'path' || isTextOnPath(node) || node.visible === false
+        const hidden = (node.type === 'path' && !node.svgMarkup) || isTextOnPath(node) || node.visible === false
         const stackZ = stackingZIndex(node, selected, byId)
         return (
           <Fragment key={node.id}>
-            {node.type === 'path' && node.visible !== false && (
+            {node.type === 'path' && !node.svgMarkup && node.visible !== false && (
               <svg className="design-svg" width="1" height="1" style={stackZ != null ? { zIndex: stackZ } : undefined}>
                 <DrawnPath
                   node={node}
@@ -1439,11 +1542,9 @@ function DrawnPath({
   return (
     <g
       className={selected || pathHover ? 'draw-path is-selected' : 'draw-path'}
-      opacity={node.opacity ?? 1}
       style={{
         mixBlendMode: cssBlendMode(node.blendMode),
         isolation: cssIsolation(node.blendMode),
-        filter: effectFilter,
         transform: ownTransform,
         transformOrigin: ownTransform ? `${bounds.x + bounds.width / 2}px ${bounds.y + bounds.height / 2}px` : undefined
       }}
@@ -1539,6 +1640,7 @@ function DrawnPath({
         </defs>
       )}
       {showInk && (
+        <g data-node-artwork="ink" opacity={node.opacity ?? 1} style={{ filter: effectFilter }}>
         <g
           opacity={node.strokeOpacity ?? 1}
           clipPath={align === 'inside' ? `url(#${clipId})` : undefined}
@@ -1564,13 +1666,14 @@ function DrawnPath({
             )
           )}
         </g>
+        </g>
       )}
       {(selected || pathHover) && line && (
         <path
           className="draw-select-stroke"
           d={line}
           fill="none"
-          stroke="#0D99FF"
+          stroke="#304D7A"
           strokeWidth={pathHover && !selected ? 1.5 : 1}
           strokeDasharray={pathHover && !selected ? '4 3' : undefined}
         />
@@ -1710,7 +1813,7 @@ function TextOnPathItem({
         className="text-on-path-guide"
         d={d}
         fill="none"
-        stroke={showChrome ? '#0D99FF' : 'transparent'}
+        stroke={showChrome ? '#304D7A' : 'transparent'}
         strokeWidth={showChrome ? 1.25 : 8}
         strokeDasharray={showChrome ? '5 4' : undefined}
         pointerEvents="stroke"
@@ -1869,6 +1972,7 @@ function DesignItem({
   const [nameHover, setNameHover] = useState(false)
   const [renaming, setRenaming] = useState(false)
   const [nameDraft, setNameDraft] = useState('')
+  useAccountProfile()
   const showChrome = (selected || drafting || node.editing) && !hideSoloChrome && tool !== 'measure'
   const world = resolveWorldRect(node, allNodes)
   const box = world
@@ -1953,12 +2057,20 @@ function DesignItem({
       tool === 'brush' ||
       tool === 'widget' ||
       tool === 'text' ||
-      tool === 'text-on-path'
+      tool === 'text-on-path' ||
+      tool === 'comment'
     if (creating) {
       if ((tool === 'text' || tool === 'text-on-path') && node.type === 'text' && !isTextOnPath(node)) {
         event.stopPropagation()
         onSelect(node.id, false)
         onEdit(node.id, { editing: true })
+      }
+      // Comment tool on an existing pin: open it. On anything else (frames,
+      // shapes, etc.): let the click bubble so the canvas places a new pin at
+      // that point without selecting or parenting into the hit layer.
+      if (tool === 'comment' && node.type === 'comment') {
+        event.stopPropagation()
+        selectFromPointer(onSelect, node.id, event)
       }
       return
     }
@@ -2192,16 +2304,14 @@ function DesignItem({
         title={first?.text || 'Comment'}
       >
         {showAvatar && author ? (
-          <span className="comment-pin-avatar" style={{ background: author.color }}>
-            {author.initial}
-          </span>
+          <CommentAvatar person={author} className="comment-pin-avatar" />
         ) : (
           <span className="comment-pin-bubble">
-            <svg width="28" height="28" viewBox="0 0 28 28" fill="none">
+            <svg width="26" height="26" viewBox="0 0 28 28" fill="none">
               <path
                 d="M4 6.5C4 4.567 5.567 3 7.5 3h13C22.433 3 24 4.567 24 6.5v9c0 1.933-1.567 3.5-3.5 3.5H12.2L7.1 24.2a.8.8 0 0 1-1.35-.58V19H7.5C5.567 19 4 17.433 4 15.5v-9Z"
-                fill="#0D99FF"
-                stroke="#0B6FBF"
+                fill="#304D7A"
+                stroke="#24395C"
                 strokeWidth="1.2"
               />
             </svg>
@@ -2259,20 +2369,11 @@ function DesignItem({
     }
     finishEditRef.current = finishEdit
     const wraps = textResize !== 'auto-width' || node.textAlign === 'justify'
+    // A fixed text box controls wrapping and alignment, not clipping.
+    // Only explicitly truncated text gets hidden-line feedback.
     let hiddenLines: TextLine[] = []
-    if (showChrome && !node.editing && !isDraft && (node.textTruncation || textResize === 'fixed')) {
-      const lines = measureTextLines(node, node.text || 'Text')
-      const contentHeight = lines.length ? Math.max(...lines.map((line) => line.top + line.height)) : 0
-      const shift =
-        node.textTruncation || node.textAlignVertical === 'top' || !node.textAlignVertical
-          ? 0
-          : node.textAlignVertical === 'middle'
-            ? (height - contentHeight) / 2
-            : height - contentHeight
-      hiddenLines = node.textTruncation
-        ? lines.slice(Math.max(1, node.maxLines || 1))
-        : lines.filter((line) => line.top + shift + line.height > height + 1)
-      hiddenLines = hiddenLines.slice(0, 60)
+    if (showChrome && !node.editing && !isDraft && node.textTruncation) {
+      hiddenLines = measureTextLines(node, node.text || 'Text').slice(Math.max(1, node.maxLines || 1), Math.max(1, node.maxLines || 1) + 60)
     }
     return (
       <BuildRevealShell
@@ -2296,7 +2397,8 @@ function DesignItem({
               : node.textAlignVertical === 'bottom'
                 ? 'flex-end'
                 : 'flex-start',
-          overflow: node.textTruncation || textResize === 'fixed' ? 'hidden' : undefined,
+          overflow: node.textTruncation ? 'hidden' : 'visible',
+          minHeight: 1,
           color: textColor,
           ...textStrokeCss(node),
           background: 'transparent',
@@ -2507,7 +2609,8 @@ function DesignItem({
   }
 
   const width = Math.max(1, box.width)
-  const height = Math.max(1, node.type === 'line' || node.type === 'arrow' ? box.height : Math.max(8, box.height))
+  // Hairlines paint at their real height; the 8px floor only keeps a shape grabbable while it's drawn.
+  const height = Math.max(1, node.type === 'line' || node.type === 'arrow' || !drafting ? box.height : Math.max(8, box.height))
   const isFrame = node.type === 'frame'
   const isSection = node.type === 'section'
   const directKids = childIndexOf(allNodes).get(node.id) || []
@@ -2526,8 +2629,10 @@ function DesignItem({
   const showWorkingChrome = Boolean(
     building && (isFrame || isSection) && !node.parentId && !hasBuildContent
   )
+  // Figma labels frames and main components on the canvas; instances only get the purple box.
   const showFrameName =
-    isFrame &&
+    (isFrame || Boolean(node.componentDefinition)) &&
+    !node.componentInstance &&
     !drafting &&
     (!node.parentId || nodeIndexOf(allNodes).get(node.parentId)?.type === 'section')
   // Name + size badge ride the rotated edges (Figma), snapping to whichever edge is visually on top.
@@ -2566,19 +2671,22 @@ function DesignItem({
     setNameDraft(node.name || 'Frame')
   }
 
+  const shapeStyle = styleFromNode(node, { ...box, width, height }, allNodes)
+  const vectorFilter = node.type === 'line' || node.type === 'arrow' ? shapeStyle.filter : undefined
   return (
     <BuildRevealShell
       active={Boolean(reveal)}
       data-node-id={node.id}
       className={`design-shape design-${node.type}${showChrome || selected ? ' is-selected' : ''}${pathHover ? ' is-path-hover' : ''}${reveal ? ' is-reveal' : ''}${showWorkingChrome ? ' is-build-host' : ''}${nameHover && !selected ? ' is-name-hover' : ''}`}
       style={{
-        ...styleFromNode(node, { ...box, width, height }, allNodes),
+        ...shapeStyle,
+        filter: vectorFilter ? undefined : shapeStyle.filter,
         left: box.x,
         top: box.y,
         width,
         height: Math.max(1, height),
         ...(stackZ != null ? { zIndex: stackZ } : {}),
-        ...((showWorkingChrome || showChrome || showFrameName) ? { overflow: 'visible' as const } : {})
+        ...((!node.repositoryViewport && (showWorkingChrome || showChrome || showFrameName)) ? { overflow: 'visible' as const } : {})
       }}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
@@ -2589,6 +2697,7 @@ function DesignItem({
           editText()
           return
         }
+        if(node.type==='path'&&node.svgMarkup&&!node.locked){onEdit(node.id,{editing:true});return}
         // A leaf shape/frame with an image fill opens Crop, like an image layer.
         const imageFill = getNodePaints(node).some((paint) => paint.type === 'image' && paint.imageDataUrl)
         if (imageFill && !hasKids && !node.svgMarkup?.trim() && !node.locked) {
@@ -2603,11 +2712,11 @@ function DesignItem({
           <BuildDrawingAnim active />
         </div>
       ) : null}
-      <PaintLayers
+      {!(node.type === 'path' && node.svgMarkup) && <PaintLayers
         node={node}
         radius={nodeBorderRadiusCss(node, width, Math.max(1, height), isSection ? 2 : 0)}
         outline={shapeOutlinePath(node, width, Math.max(1, height))}
-      />
+      />}
       <EffectOverlays
         node={node}
         radius={nodeBorderRadiusCss(node, width, Math.max(1, height), isSection ? 2 : 0)}
@@ -2629,7 +2738,8 @@ function DesignItem({
           }}
         />
       ) : null}
-      <ShapeGraphic node={node} origin={box} width={width} height={Math.max(1, height)} />
+      <ShapeGraphic node={node} origin={box} width={width} height={Math.max(1, height)} filter={vectorFilter} />
+      {node.type==='path'&&node.svgMarkup&&node.editing&&selected&&<VectorPointOverlay node={node} onPatch={patch=>onEdit(node.id,patch)}/>}
       {isSection && (
         <div
           className="design-section-label"
@@ -2674,7 +2784,7 @@ function DesignItem({
               />
             ) : (
               <div
-                className={`design-name${selected ? ' is-selected' : ''}`}
+                className={`design-name${node.componentDefinition || node.componentSet ? ' is-component' : ''}${selected ? ' is-selected' : ''}`}
                 onPointerEnter={() => setNameHover(true)}
                 onPointerLeave={() => setNameHover(false)}
                 // Dragging the name label moves the frame (Figma).
@@ -2689,7 +2799,7 @@ function DesignItem({
                   beginRename()
                 }}
               >
-                {name}
+                {node.componentDefinition || node.componentInstance ? <span className="component-canvas-name"><svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true"><path d={node.componentInstance?"M6 1 11 6 6 11 1 6Z":"M6 0 8.5 2.5 6 5 3.5 2.5ZM2.5 3.5 5 6 2.5 8.5 0 6ZM9.5 3.5 12 6 9.5 8.5 7 6ZM6 7 8.5 9.5 6 12 3.5 9.5Z"} fill={node.componentInstance ? "none" : "currentColor"} stroke={node.componentInstance ? "currentColor" : "none"} strokeWidth=".8"/></svg>{name}</span> : name}
               </div>
             )
           ) : null}
@@ -2720,13 +2830,16 @@ function ShapeGraphic({
   node,
   origin,
   width,
-  height
+  height,
+  filter
 }: {
   node: DesignNode
   origin: { x: number; y: number }
   width: number
   height: number
+  filter?: CSSProperties['filter']
 }) {
+  if (node.type === 'path' && node.svgMarkup) return <LiveSvg markup={paintedVectorMarkup(node)} className="design-svg-live" style={{position:'absolute',inset:0,width:'100%',height:'100%',overflow:'visible',pointerEvents:'none',filter}} />
   if (node.type === 'frame' || node.type === 'rect' || node.type === 'section') return null
   const fill = topPaintIsMedia(node) ? 'none' : withAlpha(toHex(node.fill, '#D9D9D9'), node.fillOpacity ?? 1)
   const strokeWidth = node.strokeWidth || 0
@@ -2765,7 +2878,7 @@ function ShapeGraphic({
     const head = Math.min(Math.hypot(x2-x1,y2-y1)*.4,Math.max(8,weight*3.5))
     const profile = node.strokeProfile || 'uniform'
     const outline = profile !== 'uniform' ? profileOutline([{x:x1,y:y1},{x:x2,y:y2}],false,weight,profile,Boolean(node.strokeProfileFlip),node.strokeCap || 'none') : ''
-    return <svg className="design-shape-svg" width={Math.max(1,width)} height={Math.max(1,height)}>
+    return <svg className="design-shape-svg" data-node-artwork="shape" style={filter ? { filter } : undefined} width={Math.max(1,width)} height={Math.max(1,height)}>
       {outline ? <path d={outline} fill={ink} /> : <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={ink} strokeWidth={weight} strokeLinecap={node.strokeCap === 'square' ? 'square' : node.type === 'arrow' || node.strokeCap === 'round' ? 'round' : 'butt'} {...svgDashProps(node)} />}
       {node.type === 'arrow' && <path d={'M'+(x2-head*Math.cos(angle-.65))+' '+(y2-head*Math.sin(angle-.65))+' L'+x2+' '+y2+' L'+(x2-head*Math.cos(angle+.65))+' '+(y2-head*Math.sin(angle+.65))} fill="none" stroke={ink} strokeWidth={weight} strokeLinecap="round" strokeLinejoin="round" />}
     </svg>
@@ -2776,7 +2889,7 @@ function ShapeGraphic({
     (fx) => fx.visible !== false && (fx.type === 'DROP_SHADOW' || fx.type === 'INNER_SHADOW')
   )
   return (
-    <svg className="design-shape-svg" viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
+    <svg className="design-shape-svg" data-node-artwork="shape" style={filter ? { filter } : undefined} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none">
       <defs>
         {needsClip && (
           <clipPath id={clipId}>
@@ -2801,16 +2914,7 @@ function ShapeGraphic({
 /** Outline of a vector shape in its own box (px), shared by the SVG fill and media clip-paths. */
 function shapeOutlinePath(node: DesignNode, width: number, height: number): { d: string; evenOdd: boolean } | null {
   if (node.type === 'ellipse') {
-    const sweep = Math.max(0.1, Math.min(360, node.arcSweep ?? 360))
-    const start = (node.arcStart || 0) * Math.PI / 180
-    const end = start + sweep * Math.PI / 180
-    const point = (angle: number, ratio = 1) => ({ x: width / 2 + Math.cos(angle) * width / 2 * ratio, y: height / 2 + Math.sin(angle) * height / 2 * ratio })
-    const a = point(start), b = point(end), inner = Math.max(0, Math.min(.99, node.arcInnerRadius || 0))
-    const ia = point(start, inner), ib = point(end, inner)
-    const fullEnd = point(start + Math.PI)
-    const outer = sweep >= 359.99 ? 'M'+a.x+' '+a.y+' A'+width/2+' '+height/2+' 0 1 1 '+fullEnd.x+' '+fullEnd.y+' A'+width/2+' '+height/2+' 0 1 1 '+a.x+' '+a.y : 'M'+a.x+' '+a.y+' A'+width/2+' '+height/2+' 0 '+(sweep > 180 ? 1 : 0)+' 1 '+b.x+' '+b.y
-    const innerPath = inner ? (sweep >= 359.99 ? ' M'+ia.x+' '+ia.y+' A'+width/2*inner+' '+height/2*inner+' 0 1 0 '+point(start+Math.PI, inner).x+' '+point(start+Math.PI, inner).y+' A'+width/2*inner+' '+height/2*inner+' 0 1 0 '+ia.x+' '+ia.y : ' L'+ib.x+' '+ib.y+' A'+width/2*inner+' '+height/2*inner+' 0 '+(sweep > 180 ? 1 : 0)+' 0 '+ia.x+' '+ia.y) : sweep >= 359.99 ? '' : ' L'+width/2+' '+height/2
-    return { d: outer + innerPath + ' Z', evenOdd: true }
+    return ellipseOutline(node, width, height)
   }
   if (node.type === 'polygon') {
     return { d: roundedPolygonPath(polygonPoints(width, height, node.polygonCount ?? 3), node.radius || 0), evenOdd: false }
@@ -2832,46 +2936,6 @@ function topPaintIsMedia(node: DesignNode): boolean {
 }
 
 /** Round every convex and concave vertex, clamping the trim to its adjacent edges. */
-function roundedPolygonPath(points: string, radius: number): string {
-  const vertices = points.split(' ').map(pair => { const [x,y]=pair.split(',').map(Number); return {x,y} })
-  if (!vertices.length) return ''
-  if (radius <= 0) return 'M'+vertices.map(p=>p.x+' '+p.y).join(' L')+' Z'
-  const corners = vertices.map((p,i) => {
-    const previous=vertices[(i+vertices.length-1)%vertices.length], next=vertices[(i+1)%vertices.length]
-    const a=Math.hypot(previous.x-p.x,previous.y-p.y), b=Math.hypot(next.x-p.x,next.y-p.y)
-    const cosine=Math.max(-1,Math.min(1,((previous.x-p.x)*(next.x-p.x)+(previous.y-p.y)*(next.y-p.y))/Math.max(.001,a*b)))
-    const trim=Math.min(a*.49,b*.49,radius/Math.max(.01,Math.tan(Math.acos(cosine)/2)))
-    return {p,start:{x:p.x+(previous.x-p.x)*trim/Math.max(.001,a),y:p.y+(previous.y-p.y)*trim/Math.max(.001,a)},end:{x:p.x+(next.x-p.x)*trim/Math.max(.001,b),y:p.y+(next.y-p.y)*trim/Math.max(.001,b)}}
-  })
-  return 'M'+corners[0].start.x+' '+corners[0].start.y+corners.map(c=>' L'+c.start.x+' '+c.start.y+' Q'+c.p.x+' '+c.p.y+' '+c.end.x+' '+c.end.y).join('')+' Z'
-}
-
-function polygonPoints(width: number, height: number, count: number): string {
-  const sides = Math.max(3, Math.min(60, Math.round(count)))
-  const points = Array.from({length:sides}, (_,index) => {
-    const angle = -Math.PI/2 + index*Math.PI*2/sides
-    return { x:Math.cos(angle), y:Math.sin(angle) }
-  })
-  const minX=Math.min(...points.map(p=>p.x)), maxX=Math.max(...points.map(p=>p.x))
-  const minY=Math.min(...points.map(p=>p.y)), maxY=Math.max(...points.map(p=>p.y))
-  return points.map(p => ((p.x-minX)/(maxX-minX)*width)+','+((p.y-minY)/(maxY-minY)*height)).join(' ')
-}
-
-function starPoints(width: number, height: number, spikes = 5, ratio = .382): string {
-  const cx = width / 2
-  const cy = height / 2
-  const outer = Math.min(width, height) / 2
-  spikes = Math.max(3, Math.min(60, Math.round(spikes)))
-  const inner = outer * Math.max(.01, Math.min(.99, ratio))
-  const points: string[] = []
-  for (let i = 0; i < spikes * 2; i++) {
-    const radius = i % 2 === 0 ? outer : inner
-    const angle = -Math.PI / 2 + (i * Math.PI) / spikes
-    points.push(`${cx + Math.cos(angle) * radius * width / Math.min(width,height)},${cy + Math.sin(angle) * radius * height / Math.min(width,height)}`)
-  }
-  return points.join(' ')
-}
-
 function formatSizeValue(value: number): string {
   const rounded = Math.round(value * 100) / 100
   return Number.isInteger(rounded) ? String(rounded) : rounded.toFixed(2).replace(/0$/, '')
@@ -2940,7 +3004,15 @@ function styleFromNode(
     boxed && strokeWidth > 0 && !isSection && !liftedStroke && strokeAlign === 'outside' && strokeDashStyle(node)
       ? `${strokeWidth}px ${strokeDashStyle(node)} ${strokeColor}`
       : undefined
-  if (boxed && strokeWidth > 0 && !isSection && !liftedStroke && !dashedOutline) {
+  // Figma "individual strokes": each side has its own weight (e.g. a list row with only a bottom border).
+  const sides = node.strokeSides
+  if (boxed && strokeWidth > 0 && !isSection && !liftedStroke && !dashedOutline && sides) {
+    const weight = (n: number) => (n > 0 ? n : 0)
+    if (weight(sides.t)) shadowParts.push(`inset 0 ${weight(sides.t)}px 0 0 ${strokeColor}`)
+    if (weight(sides.b)) shadowParts.push(`inset 0 -${weight(sides.b)}px 0 0 ${strokeColor}`)
+    if (weight(sides.l)) shadowParts.push(`inset ${weight(sides.l)}px 0 0 0 ${strokeColor}`)
+    if (weight(sides.r)) shadowParts.push(`inset -${weight(sides.r)}px 0 0 0 ${strokeColor}`)
+  } else if (boxed && strokeWidth > 0 && !isSection && !liftedStroke && !dashedOutline) {
     if (strokeAlign === 'inside') shadowParts.push(`inset 0 0 0 ${strokeWidth}px ${strokeColor}`)
     else if (strokeAlign === 'outside') shadowParts.push(`0 0 0 ${strokeWidth}px ${strokeColor}`)
     else if (node.type !== 'text' && node.type !== 'image') {
@@ -3018,7 +3090,8 @@ function styleFromNode(
           ? `${strokeWidth}px solid ${strokeColor}`
           : 'none',
     borderRadius: radiusCss,
-    opacity: node.opacity ?? 1,
+    opacity: node.isMask ? 0 : node.opacity ?? 1,
+    clipPath: maskClipPath(node, box, allNodes) ?? repositoryViewportClip(node, box, allNodes),
     boxShadow: boxed ? shadow : undefined,
     ...(dashedOutline ? { outline: dashedOutline, outlineOffset: 0 } : {}),
     filter: filters.length ? filters.join(' ') : undefined,
@@ -3029,10 +3102,10 @@ function styleFromNode(
     mixBlendMode: cssBlendMode(node.blendMode),
     isolation: cssIsolation(node.blendMode),
     zIndex: isSection ? 0 : 1,
-    // Frames keep overflow visible so the name label (above the box) stays
-    // hittable — same as auto-layout wraps (`clipsContent: false`). Child
-    // nodes are siblings in world space, so CSS overflow never clipped them.
-    overflow: isFrame || isSection ? 'visible' : undefined
+    // Live-page viewports must clip; other frames stay overflow:visible so the
+    // name label above the box stays hittable. Descendants also get clip-path
+    // via repositoryViewportClip (they're flat siblings in world space).
+    overflow: node.repositoryViewport ? 'hidden' : isFrame || isSection ? 'visible' : undefined
   }
 }
 
@@ -3407,11 +3480,11 @@ function ShapeGeometryHandles({ node, width, height, matrix, onEdit }: {
     window.addEventListener('pointermove',move); window.addEventListener('pointerup',up); window.addEventListener('pointercancel',up)
   }
   const point = (angle: number, ratio=1) => ({ x:width/2+Math.cos(angle*Math.PI/180)*width/2*ratio,y:height/2+Math.sin(angle*Math.PI/180)*height/2*ratio })
-  const handle = (kind:string,x:number,y:number,sx=1,sy=1) => <button key={kind+sx+sy} type="button" className="shape-geometry-handle" aria-label={kind === 'radius' ? 'Drag corner radius' : kind === 'count' ? 'Drag point count' : kind === 'starRatio' ? 'Drag star ratio' : 'Drag arc '+kind} title={kind === 'radius' ? 'Radius' : kind === 'count' ? 'Count' : kind === 'starRatio' ? 'Ratio' : 'Arc '+kind} style={{left:x,top:y,cursor:'var(--move-tool-cursor)'}} onPointerDown={start(kind,x,y,sx,sy)} />
+  const handle = (kind:string,x:number,y:number,sx=1,sy=1) => <button key={kind+sx+sy} type="button" className="shape-geometry-handle" aria-label={kind === 'radius' ? 'Drag corner radius' : kind === 'count' ? 'Drag point count' : kind === 'starRatio' ? 'Drag star ratio' : 'Drag arc '+kind} title={node.type === 'ellipse' ? undefined : kind === 'radius' ? 'Radius' : kind === 'count' ? 'Count' : kind === 'starRatio' ? 'Ratio' : 'Arc '+kind} style={{left:x,top:y,cursor:'var(--move-tool-cursor)'}} onPointerEnter={event=>{if(node.type!=='ellipse'||cleanupDrag.current)return;const rect=event.currentTarget.getBoundingClientRect();setHintPoint({x:rect.right+8,y:rect.top-22});setHint('Arc')}} onPointerLeave={()=>{if(!cleanupDrag.current)setHint('')}} onPointerDown={start(kind,x,y,sx,sy)} />
   const displayZoom = Number(geometryRoot.current?.closest('.world')?.getAttribute('data-zoom') || '1')
   const inset = Math.max(0, Math.min(width/2-4/displayZoom,height/2-4/displayZoom,12/displayZoom+(node.radius||0)*.6))
   const a=point(node.arcStart||0), b=point((node.arcStart||0)+(node.arcSweep??360)), inner=point(node.arcStart||0, node.arcInnerRadius||0)
-  return <><span ref={geometryRoot} />{radiusShape ? [[inset,inset,1,1],[width-inset,inset,-1,1],[width-inset,height-inset,-1,-1],[inset,height-inset,1,-1]].map(([x,y,sx,sy])=>handle('radius',x,y,sx,sy)) : polygonShape ? <>{handle('radius',width/2,Math.min(height/3,inset))}{handle('count',width*.85,height*.45)}{node.type === 'star' && handle('starRatio',width/2,height/2-(node.starRatio??.382)*height/2)}</> : <><svg className="arc-control-guides" width={width} height={height} viewBox={'0 0 '+width+' '+height} aria-hidden><path d={'M'+a.x+' '+a.y+' L'+width/2+' '+height/2+' L'+b.x+' '+b.y} /></svg>{handle('start',a.x,a.y)}{handle('sweep',b.x,b.y)}{handle('inner',inner.x,inner.y)}</>}{hint && createPortal(<div className="shape-drag-value" style={{left:Math.min(window.innerWidth-110,hintPoint.x),top:Math.max(6,hintPoint.y)}}>{hint}</div>,document.body)}</>
+  return <><span ref={geometryRoot} />{radiusShape ? [[inset,inset,1,1],[width-inset,inset,-1,1],[width-inset,height-inset,-1,-1],[inset,height-inset,1,-1]].map(([x,y,sx,sy])=>handle('radius',x,y,sx,sy)) : polygonShape ? <>{handle('radius',width/2,Math.min(height/3,inset))}{handle('count',width*.85,height*.45)}{node.type === 'star' && handle('starRatio',width/2,height/2-(node.starRatio??.382)*height/2)}</> : <>{hasEllipseArc(node) ? <><svg className="arc-control-guides" width={width} height={height} viewBox={'0 0 '+width+' '+height} aria-hidden><path d={'M'+a.x+' '+a.y+' L'+width/2+' '+height/2+' L'+b.x+' '+b.y} /></svg>{handle('start',a.x,a.y)}{handle('sweep',b.x,b.y)}{handle('inner',inner.x,inner.y)}</> : handle('sweep',b.x,b.y)}</>}{hint && createPortal(<div className="shape-drag-value" style={{left:Math.min(window.innerWidth-110,hintPoint.x),top:Math.max(6,hintPoint.y)}}>{hint}</div>,document.body)}</>
 }
 
 function LineEndpointHandles({node,box,matrix,onEdit}:{node:DesignNode;box:{x:number;y:number;width:number;height:number};matrix:Mat2;onEdit:(id:string,patch:Partial<DesignNode>)=>void}) {

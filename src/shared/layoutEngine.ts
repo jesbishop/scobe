@@ -845,6 +845,7 @@ export function wrapSelectionInFlex(
   const frameW = inferred.width
   const frameH = inferred.height
 
+  const seed = nodes.find((node) => node.id === roots[0])
   const frame: DesignNode = {
     id: frameId,
     type: 'frame',
@@ -853,8 +854,11 @@ export function wrapSelectionInFlex(
     width: frameW,
     height: frameH,
     name: opts?.name || 'Frame',
-    pageId: opts?.pageId || nodes.find((node) => node.id === roots[0])?.pageId,
+    pageId: opts?.pageId || seed?.pageId,
     parentId: sharedParent?.id,
+    // Keep wraps inside a live page attributed to that page (Build treats them as canvas-only).
+    liveSourceFrame: sharedParent?.liveSourceFrame || seed?.liveSourceFrame,
+    sourcePathname: sharedParent?.sourcePathname || seed?.sourcePathname,
     // Figma wrap-in-auto-layout: no fill until the user adds one
     fills: [],
     clipsContent: false,

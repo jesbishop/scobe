@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
+﻿import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { FRAME_CHROME_HEIGHT, MIN_VIEWPORT, type BrowserFrame as Frame, type BrowserTab } from '../shared/types'
 import { TabFavicon } from './tabFavicon'
 import { UrlOmnibox } from './UrlOmnibox'
 import { recordVisit } from './urlHistory'
+import { Palette, ArrowLeft, ArrowRight, RotateCw, X, Maximize2 } from 'lucide-react'
+/** A live repository page asks the app to stop playing (back to design) or go full screen. */
+export const REPOSITORY_FRAME_ACTION = 'scobe:repository-frame-action'
 
 type Handle = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw'
 
@@ -23,6 +26,14 @@ type Props = {
   onInteractEnd: () => void
   allTabs?: Array<{ id: string; windowId: string; title: string; url: string; favicon: string }>
   onSwitchTab?: (windowId: string, tabId: string) => void
+  /** Build the open page's style guide beside the browser. */
+  onStyleGuide?: () => void
+  styleGuideBusy?: boolean
+  /** Prototype is being assembled — show the generating overlay on the frame. */
+  generating?: boolean
+  generatingLabel?: string
+  /** Play the outer stroke entrance when the frame first lands on the canvas. */
+  arriving?: boolean
 }
 
 function nextRect(frame: Frame, handle: Handle, dx: number, dy: number): Partial<Frame> {
@@ -74,7 +85,12 @@ export function BrowserFrame({
   onHole,
   onInteractEnd,
   allTabs,
-  onSwitchTab
+  onSwitchTab,
+  onStyleGuide,
+  styleGuideBusy = false,
+  generating = false,
+  generatingLabel = 'Generating page…',
+  arriving = false
 }: Props) {
   const active = frame.tabs.find((tab) => tab.id === frame.activeTabId) || frame.tabs[0]
   const [draft, setDraft] = useState(active?.url || '')
@@ -129,7 +145,7 @@ export function BrowserFrame({
 
   return (
     <div
-      className={selected ? 'frame is-selected' : 'frame'}
+      className={`${selected ? 'frame is-selected' : 'frame'}${frame.liveRepository ? ' repository-live-frame' : ''}${arriving ? ' is-arriving' : ''}${generating ? ' is-generating' : ''}`}
       style={{
         left: frame.x,
         top: frame.y,
@@ -140,8 +156,8 @@ export function BrowserFrame({
         if (event.button === 0) onSelect(event.shiftKey)
       }}
     >
-      <div className="tab-strip" onPointerDown={onPointerDown('move')} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
-        {frame.tabs.map((tab) => (
+      {!frame.liveRepository && <div className="tab-strip" onPointerDown={onPointerDown('move')} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
+        {[active].map((tab) => (
           <button
             key={tab.id}
             type="button"
@@ -157,52 +173,29 @@ export function BrowserFrame({
               <TabFavicon tab={tab} />
             </span>
             <span>{tabLabel(tab)}</span>
-            <i
-              role="button"
-              aria-label="Close tab"
-              onPointerDown={(event) => event.stopPropagation()}
-              onClick={(event) => {
-                event.stopPropagation()
-                onCloseTab(tab.id)
-              }}
-            >
-              ×
-            </i>
           </button>
         ))}
-        <button
-          type="button"
-          className="tab-new"
-          title="New tab"
-          onPointerDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation()
-            onNewTab()
-          }}
-        >
-          +
-        </button>
-      </div>
+      </div>}
+      {frame.liveRepository ? <div className="frame-toolbar repository-live-header" onPointerDown={onPointerDown('move')} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
+        <button type="button" className="repository-live-expand" title="Full screen" aria-label="Full screen" onPointerDown={(event) => { event.stopPropagation(); onSelect() }}
+          onClick={() => window.dispatchEvent(new CustomEvent(REPOSITORY_FRAME_ACTION, { detail: { id: frame.id, action: 'fullscreen' } }))}><Maximize2 size={18}/></button>
+        <button type="button" className="repository-live-stop" title="Stop playing" aria-label="Stop playing" onPointerDown={(event) => { event.stopPropagation(); onSelect() }}
+          onClick={() => window.dispatchEvent(new CustomEvent(REPOSITORY_FRAME_ACTION, { detail: { id: frame.id, action: 'stop' } }))}><X size={20} strokeWidth={2.25}/></button>
+      </div> :
       <div className="frame-toolbar" onPointerDown={onPointerDown('move')} onPointerMove={onPointerMove} onPointerUp={onPointerUp}>
         <button
           type="button"
           disabled={!active.canGoBack}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={() => onBack(active.id)}
-        >
-          ←
-        </button>
+        ><ArrowLeft size={16} aria-label="Back"/></button>
         <button
           type="button"
           disabled={!active.canGoForward}
           onPointerDown={(event) => event.stopPropagation()}
           onClick={() => onForward(active.id)}
-        >
-          →
-        </button>
-        <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => onReload(active.id)}>
-          ↻
-        </button>
+        ><ArrowRight size={16} aria-label="Forward"/></button>
+        <button type="button" onPointerDown={(event) => event.stopPropagation()} onClick={() => onReload(active.id)}><RotateCw size={16} aria-label="Reload"/></button>
         <UrlOmnibox
           value={draft}
           onChange={setDraft}
@@ -231,11 +224,21 @@ export function BrowserFrame({
           }}
           onInputMouseDown={(event) => event.stopPropagation()}
         />
-        <button type="button" title="Close window" onPointerDown={(event) => event.stopPropagation()} onClick={onCloseWindow}>
-          ×
-        </button>
-      </div>
+        <button type="button" title="Close window" onPointerDown={(event) => event.stopPropagation()} onClick={onCloseWindow}><X size={16}/></button>
+      </div>}
       <div className="frame-hole" ref={onHole} />
+      {generating && (
+        <div
+          className="prototype-generating"
+          style={{ top: FRAME_CHROME_HEIGHT }}
+          aria-live="polite"
+          aria-label={generatingLabel}
+        >
+          {/* Visual only — no “Building…” / label copy inside the live frame. */}
+          <div className="prototype-generating-scan" />
+          <div className="prototype-generating-shimmer" />
+        </div>
+      )}
       {(['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw'] as Handle[]).map((handle) => (
         <div
           key={handle}
@@ -248,3 +251,4 @@ export function BrowserFrame({
     </div>
   )
 }
+

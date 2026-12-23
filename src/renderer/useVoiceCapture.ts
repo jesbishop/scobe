@@ -1,386 +1,108 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { amplifyMicrophone } from '../shared/voiceSignal'
 import type { TranscriberStatus } from '../shared/jev'
 
 export type VoiceState = 'off' | 'starting' | 'listening' | 'hearing' | 'transcribing' | 'error'
 
-const SAMPLE_RATE = 16000
-const FRAME = 4096
-/** Silence after speech that ends an utterance ("pause to apply"). */
-const END_SILENCE_MS = 900
-const MIN_SPEECH_MS = 240
-const MAX_UTTERANCE_MS = 20000
-const PRE_ROLL_FRAMES = 3
-/** How often to refresh the composer while Whisper is the only listener. */
-const PARTIAL_EVERY_MS = 450
-const MIN_PARTIAL_MS = 280
-/** Windows sometimes never finalizes a phrase; a pause this long commits what was heard. */
-const DICTATION_PAUSE_MS = 1200
-
-type SpeechRec = {
-  continuous: boolean
-  interimResults: boolean
-  lang: string
-  onresult: ((event: SpeechRecEvent) => void) | null
-  onerror: ((event: { error: string }) => void) | null
-  onend: (() => void) | null
-  start: () => void
-  stop: () => void
-  abort: () => void
-}
-
-type SpeechRecEvent = {
-  resultIndex: number
-  results: ArrayLike<{ isFinal: boolean; 0: { transcript: string } }>
-}
-
-function speechCtor(): (new () => SpeechRec) | null {
-  const w = window as unknown as {
-    SpeechRecognition?: new () => SpeechRec
-    webkitSpeechRecognition?: new () => SpeechRec
-  }
-  return w.SpeechRecognition || w.webkitSpeechRecognition || null
-}
-
-function micError(err: unknown): string {
-  const name = err instanceof DOMException ? err.name : ''
-  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-    return 'Microphone is blocked. In Windows Settings, allow desktop apps to use the microphone, then try again.'
-  }
-  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') return 'No microphone found.'
-  if (name === 'NotReadableError' || name === 'TrackStartError') return 'The microphone is in use by another app.'
-  return err instanceof Error ? err.message : 'Microphone unavailable'
-}
-
-/** Whisper expects 16 kHz. The audio device usually runs at 44.1 or 48 kHz. */
-function downsample(input: Float32Array, fromRate: number, toRate: number): Float32Array {
-  if (fromRate === toRate || input.length === 0) return input
-  const ratio = fromRate / toRate
-  const length = Math.max(1, Math.round(input.length / ratio))
-  const out = new Float32Array(length)
-  for (let i = 0; i < length; i++) {
-    const x = i * ratio
-    const i0 = Math.floor(x)
-    const i1 = Math.min(input.length - 1, i0 + 1)
-    const t = x - i0
-    out[i] = input[i0] * (1 - t) + input[i1] * t
-  }
-  return out
-}
-
-function concat(chunks: Float32Array[]): Float32Array {
-  const out = new Float32Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0))
-  let offset = 0
-  for (const chunk of chunks) {
-    out.set(chunk, offset)
-    offset += chunk.length
-  }
-  return out
-}
-
-/**
- * Mic → live interim text (Chrome SpeechRecognition when available) + local Whisper on pause.
- * onPartial updates the draft / Decisions as you speak; onText fires once per utterance to apply.
- */
+/** Live Scribe transcripts update the draft; only committed phrases execute edits. */
 export function useVoiceCapture(onText: (text: string) => void, onPartial?: (text: string) => void) {
-  const [state, setState] = useState<VoiceState>('off')
-  const [level, setLevel] = useState(0)
-  const [error, setError] = useState<string | null>(null)
-  const [model, setModel] = useState<TranscriberStatus | null>(null)
-  const onTextRef = useRef(onText)
-  const onPartialRef = useRef(onPartial)
-  onTextRef.current = onText
-  onPartialRef.current = onPartial
-  const session = useRef<{
-    stream: MediaStream
-    ctx: AudioContext
-    proc: ScriptProcessorNode
-    speech: SpeechRec | null
-  } | null>(null)
-  const queue = useRef<Promise<void>>(Promise.resolve())
-  const pending = useRef(0)
-  const interim = useRef('')
-  const runId = useRef(0)
-  const dictationReady = useRef(false)
-  const pauseTimer = useRef(0)
-  /** A phrase has partial words that haven't been applied yet. */
-  const phraseOpen = useRef(false)
-  const committedByPause = useRef(false)
-
-  useEffect(() => {
-    void window.vanta.transcriberStatus().then(setModel)
-    const offStatus = window.vanta.onTranscriber(setModel)
-    const commit = (text: string) => {
-      window.clearTimeout(pauseTimer.current)
-      phraseOpen.current = false
-      interim.current = ''
-      const heard = text.trim()
-      if (heard) onTextRef.current(heard)
-      setState(dictationReady.current ? 'listening' : 'off')
-    }
-    const offDictation = window.vanta.onDictation((event) => {
-      if (!dictationReady.current) return
-      if (event.type === 'partial') {
-        interim.current = event.text
-        phraseOpen.current = true
-        committedByPause.current = false
-        setError(null)
-        setState('hearing')
-        onPartialRef.current?.(event.text)
-        window.clearTimeout(pauseTimer.current)
-        pauseTimer.current = window.setTimeout(() => {
-          if (!phraseOpen.current) return
-          committedByPause.current = true
-          commit(interim.current)
-        }, DICTATION_PAUSE_MS)
-        return
-      }
-      if (event.type === 'final') {
-        // The pause timer already applied this phrase; a late final would apply it twice.
-        if (committedByPause.current) {
-          committedByPause.current = false
-          return
-        }
-        setError(null)
-        commit(event.text || interim.current)
-        return
-      }
-      window.clearTimeout(pauseTimer.current)
-      phraseOpen.current = false
-      dictationReady.current = false
-      setError(event.text)
-      setState('error')
-    })
-    return () => {
-      window.clearTimeout(pauseTimer.current)
-      offStatus()
-      offDictation()
-    }
-  }, [])
-
-  const stop = useCallback(() => {
-    runId.current += 1
-    dictationReady.current = false
-    window.clearTimeout(pauseTimer.current)
-    phraseOpen.current = false
-    void window.vanta.dictationStop()
-    const live = session.current
-    session.current = null
-    if (live) {
-      try {
-        live.speech?.abort()
-      } catch {
-        /* ignore */
-      }
-      live.proc.disconnect()
-      live.stream.getTracks().forEach((track) => track.stop())
-      void live.ctx.close()
-    }
-    interim.current = ''
+  const [state,setState]=useState<VoiceState>('off')
+  const [enabled,setEnabled]=useState(false)
+  const retryCount=useRef(0)
+  const restart=useRef<()=>Promise<void>>(async()=>undefined)
+  const [level,setLevel]=useState(0)
+  const [error,setError]=useState<string|null>(null)
+  const model: TranscriberStatus|null = null
+  const handlers=useRef({onText,onPartial});handlers.current={onText,onPartial}
+  const generation=useRef(0)
+  const resources=useRef<{stream?:MediaStream;ctx?:AudioContext;capture?:AudioWorkletNode;source?:MediaStreamAudioSourceNode;mute?:GainNode;watchdog?:ReturnType<typeof setInterval>;socket?:WebSocket;timer?:ReturnType<typeof setTimeout>}>({})
+  const activeRef=useRef(false)
+  const cleanup=useCallback(()=>{
+    const r=resources.current;resources.current={}
+    if(r.timer)clearTimeout(r.timer)
+    if(r.watchdog)clearInterval(r.watchdog)
+    if(r.capture){r.capture.port.onmessage=null;r.capture.port.close();r.capture.disconnect()}
+    r.source?.disconnect();r.mute?.disconnect()
+    r.stream?.getTracks().forEach(track=>{track.onended=null})
+    if(r.ctx)r.ctx.onstatechange=null
+    r.stream?.getTracks().forEach(track=>track.stop())
+    if(r.ctx)void r.ctx.close().catch(()=>undefined)
+    if(r.socket){r.socket.onclose=null;r.socket.onerror=null;r.socket.onmessage=null;r.socket.close()}
     setLevel(0)
-    setState(pending.current ? 'transcribing' : 'off')
-  }, [])
-
-  const start = useCallback(async () => {
-    if (session.current || dictationReady.current) return
-    const id = runId.current + 1
-    runId.current = id
-    setError(null)
-    setState('starting')
-    const live = await window.vanta.dictationStart()
-    if (runId.current !== id) return
-    if (live.ok) {
-      dictationReady.current = true
-      setState('listening')
-      return
-    }
-    void window.vanta.warmTranscriber()
-    if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Microphone is unavailable in this window. Restart Scobe and try again.')
-      setState('error')
-      return
-    }
-    let stream: MediaStream
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: true,
-          noiseSuppression: true,
-          autoGainControl: true,
-          channelCount: { ideal: 1 }
-        }
-      })
-    } catch (err) {
-      setError(micError(err))
-      setState('error')
-      return
-    }
-    const ctx = new AudioContext()
-    try {
-      if (ctx.state === 'suspended') await ctx.resume()
-    } catch {
-      /* keep going; the processor may still start */
-    }
-    const source = ctx.createMediaStreamSource(stream)
-    const proc = ctx.createScriptProcessor(FRAME, 1, 1)
-    const mute = ctx.createGain()
-    mute.gain.value = 0
-    const frameMs = (FRAME / ctx.sampleRate) * 1000
-    let noise = 0.01
-    let speaking = false
-    let speechMs = 0
-    let silenceMs = 0
-    let chunks: Float32Array[] = []
-    let utterance = 0
-    const preRoll: Float32Array[] = []
-
-    const Ctor = speechCtor()
-    let speech: SpeechRec | null = null
-    if (Ctor) {
-      speech = new Ctor()
-      speech.continuous = true
-      speech.interimResults = true
-      speech.lang = 'en-US'
-      speech.onresult = (event) => {
-        let finalText = ''
-        let live = ''
-        for (let i = event.resultIndex; i < event.results.length; i++) {
-          const piece = event.results[i][0]?.transcript || ''
-          if (event.results[i].isFinal) finalText += piece
-          else live += piece
-        }
-        const draft = (finalText || live).trim()
-        if (draft) {
-          interim.current = draft
-          setState('hearing')
-          onPartialRef.current?.(draft)
-        }
-      }
-      speech.onerror = (event) => {
-        // Chrome's speech service is unavailable inside Electron. Local Whisper still transcribes.
-        if (event.error === 'network' || event.error === 'service-not-allowed' || event.error === 'not-allowed' || event.error === 'audio-capture') {
-          try {
-            speech?.abort()
-          } catch {
-            /* ignore */
+  },[])
+  const stop=useCallback(()=>{generation.current++;activeRef.current=false;retryCount.current=0;setEnabled(false);cleanup();setState('off');handlers.current.onPartial?.('')},[cleanup])
+  const start=useCallback(async()=>{
+    if(activeRef.current)return
+    activeRef.current=true;setEnabled(true);const id=++generation.current;setState('starting');setError(null)
+    const fail=(message:string,retry=false)=>{if(id!==generation.current)return;generation.current++;activeRef.current=false;cleanup();setError(message);setState('error');if(retry&&retryCount.current<4){const delay=1000*2**retryCount.current++;resources.current.timer=setTimeout(()=>void restart.current(),delay)}}
+    try{
+      const device=localStorage.getItem('scobe:microphone-device')||''
+      const stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:{ideal:1},echoCancellation:true,noiseSuppression:false,autoGainControl:true,...(device?{deviceId:{exact:device}}:{})}})
+      if(id!==generation.current){stream.getTracks().forEach(t=>t.stop());return}
+      resources.current.stream=stream
+      const {token}=await window.vanta.speechRealtimeToken()
+      if(id!==generation.current)return
+      const query=new URLSearchParams({model_id:'scribe_v2_realtime',token,audio_format:'pcm_16000',language_code:'en',commit_strategy:'vad',vad_silence_threshold_secs:'1.2',vad_threshold:'0.3',min_speech_duration_ms:'100',min_silence_duration_ms:'100'})
+      const socket=new WebSocket('wss://api.elevenlabs.io/v1/speech-to-text/realtime?'+query)
+      resources.current.socket=socket
+      resources.current.timer=setTimeout(()=>fail('Live dictation could not connect. Check the microphone settings and ElevenLabs access.'),20000)
+      socket.onerror=()=>fail('Live dictation connection failed. Check your internet connection and ElevenLabs Speech to Text access.',true)
+      socket.onclose=()=>fail('Live dictation disconnected. Reconnecting…',true)
+      socket.onmessage=event=>{
+        if(id!==generation.current)return
+        let message:{message_type?:string;text?:string;error?:string}
+        try{message=JSON.parse(String(event.data))}catch{return}
+        if(message.message_type==='session_started'){
+          clearTimeout(resources.current.timer);setState('listening');setError(null)
+          void (async()=>{
+          const ctx=new AudioContext({sampleRate:16000});resources.current.ctx=ctx
+          await ctx.audioWorklet.addModule(new URL('./voiceCapture.worklet.js?no-inline',import.meta.url).href)
+          if(id!==generation.current)return
+          await ctx.resume()
+          if(id!==generation.current)return
+          const source=ctx.createMediaStreamSource(stream),capture=new AudioWorkletNode(ctx,'scobe-microphone',{numberOfInputs:1,numberOfOutputs:1,channelCount:1}),mute=ctx.createGain();mute.gain.value=0
+          Object.assign(resources.current,{source,capture,mute})
+          let lastFrame=Date.now()
+          ctx.onstatechange=()=>{if(id===generation.current&&ctx.state==='suspended')void ctx.resume().catch(()=>fail('Microphone audio paused. Reconnecting…',true))}
+          stream.getTracks().forEach(track=>{track.onended=()=>fail('Microphone input disconnected. Reconnecting…',true)})
+          resources.current.watchdog=setInterval(()=>{if(id===generation.current&&Date.now()-lastFrame>10000)fail('Microphone audio stopped. Reconnecting…',true)},2500)
+          capture.port.onmessage=(e:MessageEvent<Float32Array>)=>{
+            lastFrame=Date.now()
+            if(id!==generation.current||socket.readyState!==WebSocket.OPEN)return
+            if(socket.bufferedAmount>160000){fail('Live dictation connection is slow. Reconnecting…',true);return}
+            const gain=8
+            const input=amplifyMicrophone(e.data,gain)
+            // AudioContext normally honors 16 kHz; resample if the device chooses another rate.
+            const length=Math.round(input.length*16000/ctx.sampleRate),bytes=new Uint8Array(length*2),view=new DataView(bytes.buffer)
+            let energy=0
+            for(let i=0;i<length;i++){
+              const x=i*ctx.sampleRate/16000,a=Math.min(input.length-1,Math.floor(x)),b=Math.min(input.length-1,a+1)
+              const value=input[a]+(input[b]-input[a])*(x-a);energy+=value*value
+              view.setInt16(i*2,Math.round(value*(value<0?32768:32767)),true)
+            }
+            const value=Math.min(1,Math.sqrt(energy/Math.max(1,length))/.06);setLevel(value)
+            window.dispatchEvent(new CustomEvent('scobe:microphone-signal',{detail:{level:value,label:stream.getAudioTracks()[0]?.label||''}}))
+            let binary='';for(const byte of bytes)binary+=String.fromCharCode(byte)
+            try { socket.send(JSON.stringify({message_type:'input_audio_chunk',audio_base_64:btoa(binary),sample_rate:16000})) } catch {fail('Live dictation connection interrupted. Reconnecting…',true)}
           }
-          if (session.current?.speech === speech) session.current.speech = null
+          source.connect(capture);capture.connect(mute);mute.connect(ctx.destination)
+          })().catch(()=>fail('Microphone audio could not continue. Reconnecting…',true))
+        }else if(message.message_type==='partial_transcript'){
+          if(message.text){setState('hearing');handlers.current.onPartial?.(message.text)}
+        }else if(message.message_type==='committed_transcript'){
+          const text=message.text?.trim();setState('listening');retryCount.current=0;if(text)handlers.current.onText(text)
+        }else if(message.error){
+          const recoverable=new Set(['insufficient_audio_activity','insufficient_audio_activity_error','session_time_limit_exceeded','session_time_limit_exceeded_error','transcriber_error','queue_overflow','queue_overflow_error','resource_exhausted','resource_exhausted_error'])
+          fail(recoverable.has(message.message_type||'')?'Live dictation interrupted. Reconnecting…':'ElevenLabs live dictation is unavailable. Check Speech to Text permissions and remaining credits in your ElevenLabs account.',recoverable.has(message.message_type||''))
         }
       }
-      speech.onend = () => {
-        if (session.current?.speech === speech) {
-          try {
-            speech?.start()
-          } catch {
-            /* ignore */
-          }
-        }
-      }
-      try {
-        speech.start()
-      } catch {
-        speech = null
-      }
-    }
-
-    const flush = () => {
-      const audio = downsample(concat(chunks), ctx.sampleRate, SAMPLE_RATE)
-      chunks = []
-      speaking = false
-      utterance += 1
-      if (speechMs < MIN_SPEECH_MS) return
-      pending.current += 1
-      setState('transcribing')
-      const hinted = interim.current.trim()
-      interim.current = ''
-      queue.current = queue.current.then(async () => {
-        try {
-          const heard = ((await window.vanta.transcribe(audio)) || hinted).trim()
-          if (heard) {
-            setError(null)
-            onTextRef.current(heard)
-          } else {
-            setError('Didn’t catch that. Try speaking a little louder.')
-          }
-        } catch (err) {
-          if (hinted) onTextRef.current(hinted)
-          else setError(err instanceof Error ? err.message : 'Could not transcribe that.')
-        } finally {
-          pending.current -= 1
-          if (!pending.current) setState(session.current ? 'listening' : 'off')
-        }
-      })
-    }
-
-    let lastLevelMs = 0
-    let lastPartialMs = 0
-    const publishPartial = () => {
-      if (speechMs < MIN_PARTIAL_MS) return
-      const now = performance.now()
-      if (now - lastPartialMs < PARTIAL_EVERY_MS) return
-      lastPartialMs = now
-      const audio = downsample(concat(chunks), ctx.sampleRate, SAMPLE_RATE)
-      const heardUtterance = utterance
-      queue.current = queue.current.then(async () => {
-        if (heardUtterance !== utterance || !speaking) return
-        try {
-          const text = (await window.vanta.transcribe(audio)).trim()
-          if (heardUtterance !== utterance || !speaking || !text) return
-          interim.current = text
-          setError(null)
-          onPartialRef.current?.(text)
-        } catch {
-          /* The pause transcription reports a real failure. */
-        }
-      })
-    }
-    proc.onaudioprocess = (event) => {
-      const input = new Float32Array(event.inputBuffer.getChannelData(0))
-      let sum = 0
-      for (let i = 0; i < input.length; i++) sum += input[i] * input[i]
-      const rms = Math.sqrt(sum / input.length)
-      const threshold = Math.max(0.008, noise * 2.6)
-      const loud = rms > threshold
-      const now = performance.now()
-      if (now - lastLevelMs > 80) {
-        lastLevelMs = now
-        setLevel(Math.min(1, rms / 0.12))
-      }
-      if (!speaking) {
-        noise = noise * 0.95 + rms * 0.05
-        preRoll.push(input)
-        if (preRoll.length > PRE_ROLL_FRAMES) preRoll.shift()
-        if (loud) {
-          speaking = true
-          speechMs = 0
-          silenceMs = 0
-          chunks = [...preRoll]
-          preRoll.length = 0
-          setError(null)
-          setState('hearing')
-        }
-        return
-      }
-      chunks.push(input)
-      publishPartial()
-      if (loud) {
-        speechMs += frameMs
-        silenceMs = 0
-      } else {
-        silenceMs += frameMs
-      }
-      if (silenceMs >= END_SILENCE_MS || speechMs + silenceMs >= MAX_UTTERANCE_MS) {
-        flush()
-        if (!pending.current) setState('listening')
-      }
-    }
-    source.connect(proc)
-    proc.connect(mute)
-    mute.connect(ctx.destination)
-    session.current = { stream, ctx, proc, speech }
-    setState('listening')
-  }, [])
-
-  useEffect(() => stop, [stop])
-
-  return { state, level, error, model, start, stop, active: state !== 'off' && state !== 'error' }
+    }catch(e){fail(e instanceof Error?e.message:'Microphone unavailable.')}
+  },[cleanup])
+  restart.current=start
+  useEffect(()=>{
+    window.dispatchEvent(new CustomEvent('scobe:microphone-status',{detail:{state,error}}))
+  },[state,error])
+  useEffect(()=>{const change=()=>{const wasActive=enabled;stop();if(wasActive)void start()};window.addEventListener('scobe:microphone-device',change);return()=>window.removeEventListener('scobe:microphone-device',change)},[start,stop,enabled])
+  useEffect(()=>stop,[stop])
+  return {state,level,error,model,start,stop,active:enabled}
 }

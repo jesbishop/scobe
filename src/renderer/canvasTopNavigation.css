@@ -1,0 +1,1285 @@
+.repository-build-status { position: fixed; z-index: 79; top: 46px; left: 50%; transform: translateX(-50%); max-width: min(620px, 65vw); padding: 8px 12px; border-radius: 8px; background: var(--panel); color: var(--text); box-shadow: 0 2px 12px #0002; display: flex; gap: 12px; font-size: 12px; }
+.repository-build-status button { background: transparent; border: 0; color: inherit; cursor: pointer; }
+
+.has-file-strip {
+  --file-chrome: #e8e8e8;
+  --file-chrome-icon: #515151;
+  --file-chrome-hover: #dcdcdc;
+  --file-chrome-selected: #cecece;
+  --file-rail-width: 46px;
+}
+.has-file-strip .file-tabs,
+.has-file-strip .leftbar.slim-leftbar,
+.has-file-strip .slim-leftbar .leftbar-rail {
+  background: var(--file-chrome);
+  border: 0;
+}
+.has-file-strip .file-tabs {
+  align-items: center;
+  padding-top: 0;
+  height: 26px;
+  border-radius: 8px 0 0;
+}
+.has-file-strip .file-tabs::after,
+.has-file-strip .titlebar-window-divider { display: none; }
+.has-file-strip .file-tabs-list { align-items: center; gap: 4px; padding-inline-start: 4px; }
+.has-file-strip .file-tab {
+  align-self: center;
+  height: 25px;
+  min-width: 0;
+  padding: 0 9px;
+  gap: 4px;
+  border: 0;
+  border-radius: 12px;
+  font-size: 12px;
+}
+.has-file-strip .file-tab.home-tab {
+  width: var(--file-rail-width);
+  min-width: var(--file-rail-width);
+  max-width: var(--file-rail-width);
+  height: 100%;
+  padding: 0;
+  border-radius: 0;
+  box-shadow: inset -1px 0 var(--line);
+  justify-content: center;
+}
+.has-file-strip .file-tab-close { width: 14px; height: 14px; }
+.has-file-strip .file-tabs-new,
+.has-file-strip .file-tabs-history { width: 24px; height: 22px; border-radius: 4px; }
+.has-file-strip .file-tabs-new { align-self: center; }
+.has-file-strip .file-tabs-history { top: 2px; }
+.has-file-strip .titlebar-history-logo {
+  top: 7px;
+  color: var(--file-chrome-icon);
+}
+.has-file-strip .file-tab svg,
+.has-file-strip .file-tabs-new svg,
+.has-file-strip .file-tabs-history svg { width: 12px; height: 12px; }
+.has-file-strip .home-tab svg { width: 18px; height: 18px; }
+.has-file-strip .leftbar.slim-leftbar,
+.has-file-strip .slim-leftbar .leftbar-rail {
+  width: var(--file-rail-width);
+  min-width: var(--file-rail-width);
+}
+.has-file-strip .slim-leftbar > .leftbar-panel { left: var(--file-rail-width); }
+.has-file-strip .slim-leftbar::after {
+  content: '';
+  position: absolute;
+  left: 100%;
+  top: 0;
+  z-index: 3;
+  width: 8px;
+  height: 8px;
+  background: radial-gradient(circle at 100% 100%, transparent 7px, var(--file-chrome) 8px);
+  pointer-events: none;
+}
+.has-file-strip .slim-leftbar .rail-item,
+.has-file-strip .slim-leftbar .rail-theme {
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border-radius: 6px;
+}
+.has-file-strip .slim-leftbar .rail-item .rail-icon,
+.has-file-strip .slim-leftbar .rail-theme .rail-icon {
+  background: transparent;
+  color: inherit;
+}
+.has-file-strip :is(.file-tab, .file-tab-close, .file-tabs-new, .file-tabs-history, .rail-item, .rail-theme) {
+  background: transparent;
+  color: var(--file-chrome-icon);
+}
+.has-file-strip :is(.file-tab, .file-tabs-new, .file-tabs-history, .rail-item, .rail-theme):hover {
+  background: var(--file-chrome-hover);
+  color: var(--file-chrome-icon);
+}
+.has-file-strip :is(.file-tab.active, .rail-item.active),
+.has-file-strip :is(.file-tab.active, .rail-item.active):hover {
+  background: var(--file-chrome-selected);
+  color: #111;
+}
+.has-file-strip .file-tab-close:hover { background: transparent; color: #171717; }
+.has-file-strip {
+  --file-chrome: #fff;
+  --file-chrome-icon: #666;
+  --file-chrome-hover: #ededed;
+  --file-chrome-selected: #dedede;
+}
+.has-file-strip .file-tabs { height: 40px; }
+.has-file-strip .file-tabs-history { top: 0; width: 46px; height: 40px; }
+.has-file-strip .file-tabs-history svg { width: 17px; height: 17px; }
+.has-file-strip .titlebar-history-logo {
+  top: 14px;
+}
+.has-file-strip .file-tab-close:hover { color: #333; }
+.has-file-strip .chat-agents-popout {
+  top: 44px;
+  right: max(8px, calc(50% - min(210px, (100vw - 100px) / 2)));
+}
+/* The panels live in the frame. Only the canvas is a separate surface. */
+.has-file-strip {
+  --file-chrome: var(--sidebar);
+  --file-chrome-icon: var(--muted);
+  --file-chrome-hover: var(--hover-2);
+  --file-chrome-selected: var(--hover-3);
+  --canvas-frame-gap: 8px;
+}
+.has-file-strip .workspace { background: var(--file-chrome); }
+.has-file-strip .workspace.is-inset-canvas {
+  padding-right: var(--canvas-frame-gap);
+  padding-bottom: var(--canvas-frame-gap);
+}
+.is-inset-canvas > .workspace-page {
+  margin: 2px var(--canvas-frame-gap) 0;
+  border-radius: 10px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.has-file-strip .is-inset-canvas > .slim-leftbar {
+  width: auto;
+}
+.has-file-strip .is-inset-canvas > .slim-leftbar > .leftbar-panel {
+  position: relative;
+  inset: auto;
+  flex: none;
+  border: 0;
+  background: var(--file-chrome);
+}
+.has-file-strip .is-inset-canvas > .slim-leftbar::after { display: none; }
+.has-file-strip .is-inset-canvas > .rightbar {
+  border: 0;
+  background: var(--file-chrome);
+}
+.has-file-strip .leftbar-panel,
+.has-file-strip .rightbar { border: 0; }
+.has-file-strip .leftbar-panel :is(.leftbar-filehead, .component-layer-header, .component-properties-section, .variables-nav-head),
+.has-file-strip .leftbar-panel .ds-section + .ds-section,
+.has-file-strip .rightbar :is(.rightbar-chrome, .prop-section, .prop-node-head),
+.has-file-strip .rightbar .ts-group + .ts-group {
+  border-block: 0;
+}
+
+.has-file-strip .slim-leftbar .leftbar-rail { padding: 8px 8px 0; box-shadow: inset -1px 0 var(--line); }
+.has-file-strip .slim-leftbar .rail-theme { flex: none; margin-top: auto; }
+.has-file-strip .leftbar-panel :is(.leftbar-body, .leftbar-chat-list),
+.has-file-strip .rightbar .props { scrollbar-gutter: auto; }
+.has-file-strip .leftbar-panel :is(.leftbar-body, .pages-layers) { padding-inline: 8px; }
+.has-file-strip .leftbar-panel :is(.tree-list, .tree-row),
+.has-file-strip .rightbar :is(.page-style-row, .prop-fill-item) {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.has-file-strip .rightbar .prop-section { padding-inline: 8px; }
+
+.has-file-strip .file-tabs-list .file-tab {
+  background: var(--file-chrome);
+  border: 1px solid var(--line);
+  box-shadow: none;
+}
+.has-file-strip .file-tabs-list .file-tab:hover { background: var(--file-chrome-hover); }
+.has-file-strip .file-tabs-list .file-tab.active {
+  background: var(--file-chrome-selected);
+  border-color: var(--muted-2);
+  box-shadow: none;
+  color: #111;
+}
+
+.has-file-strip .is-inset-canvas {
+  --canvas-top-inset: 2px;
+  --canvas-ruler-inset: 0px;
+  --collapsed-controls-gap: 10px;
+}
+.has-file-strip .is-inset-canvas:has(.canvas-rulers[style*="display: block"]) {
+  --canvas-ruler-inset: 20px;
+}
+.has-file-strip .is-inset-canvas > .workspace-page {
+  margin-top: var(--canvas-top-inset);
+}
+.has-file-strip .is-inset-canvas::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--file-rail-width) - 1px);
+  bottom: 0;
+  width: 1px;
+  height: var(--canvas-frame-gap);
+  background: var(--line);
+  pointer-events: none;
+}
+.has-file-strip .is-inset-canvas .sidebar-ui-chip.left {
+  top: calc(var(--canvas-top-inset) + var(--canvas-ruler-inset) + var(--collapsed-controls-gap));
+  left: calc(var(--file-rail-width) + var(--canvas-frame-gap) + var(--canvas-ruler-inset) + var(--collapsed-controls-gap));
+}
+.has-file-strip .is-inset-canvas .sidebar-ui-chip.right {
+  top: calc(var(--canvas-top-inset) + var(--canvas-ruler-inset) + var(--collapsed-controls-gap));
+  right: calc(2 * var(--canvas-frame-gap) + var(--collapsed-controls-gap));
+}
+
+.paper-home > .slim-leftbar { margin: 0; }
+.paper-home .rail-item:disabled { opacity: .45; cursor: default; }
+.paper-home .home-scroll { --dashboard-gutter:clamp(24px,5vw,80px);padding:0 var(--dashboard-gutter) 42px; }
+.paper-home .home-head { margin: 0 auto 34px; max-width: 1152px; }
+.paper-home .home-head { position:sticky;top:0;z-index:5;max-width:none;margin:0 calc(-1 * var(--dashboard-gutter)) 28px;padding:18px max(var(--dashboard-gutter),calc((100% - 1152px) / 2 + var(--dashboard-gutter)));background:var(--sidebar);border-bottom:1px solid transparent;transition:padding-block 180ms ease,border-color 180ms ease; }
+.paper-home .home-head { transition:padding-block 180ms ease,margin-bottom 180ms ease,border-color 180ms ease; }
+.paper-home .home-scroll:not(.has-compact-header) .home-head { border-bottom-color:transparent; }
+.paper-home .has-compact-header .home-head { padding-block:8px;margin-bottom:48px;border-bottom-color:var(--line); }
+@media (prefers-reduced-motion:reduce) { .paper-home .home-head { transition:none; } }
+.dashboard-header-actions { display:flex;align-items:center;gap:8px; }
+.dashboard-header-actions { margin-left:auto; }
+.dashboard-view-switch { display:flex;flex:none;gap:2px;margin-left:10px;padding:2px;border-radius:7px;background:var(--hover-2); }
+.dashboard-view-switch button { display:grid;place-items:center;width:28px;height:28px;border:1px solid transparent;border-radius:5px;background:transparent;color:var(--muted);cursor:pointer; }
+.dashboard-view-switch button:hover { background:var(--hover-3);color:var(--text); }
+.dashboard-view-switch button[aria-pressed='true'] { background:var(--sidebar);border-color:var(--line);color:var(--text-strong); }
+.paper-home .home-grid.is-list-view { display:flex;flex-direction:column;gap:0; }
+.is-list-view .home-file-card-wrap { border-bottom:1px solid var(--line); }
+.is-list-view .home-file-card-wrap .home-file-card { display:grid;grid-template-columns:96px minmax(0,1fr) 140px;align-items:center;gap:16px;min-height:86px;padding:12px 48px 12px 0;background:transparent;border-radius:5px;box-shadow:none; }
+.is-list-view .home-file-card:hover { background:var(--hover); }
+.is-list-view .home-file-card .home-file-caption { display:contents; }
+.is-list-view .home-file-caption strong { grid-column:2;grid-row:1; }
+.is-list-view .home-file-caption>span { grid-column:3;grid-row:1; }
+.is-list-view .home-file-preview { grid-column:1;grid-row:1;width:96px;height:60px;margin:0; }
+.is-list-view .home-file-star { top:50%;transform:translateY(-50%); }
+@media(max-width:700px) { .is-list-view .home-file-card-wrap .home-file-card { grid-template-columns:72px minmax(0,1fr);gap:10px; } .is-list-view .home-file-preview { width:72px; } .is-list-view .home-file-card .home-file-caption { display:grid;grid-column:2;grid-row:1; } .is-list-view .home-file-caption strong,.is-list-view .home-file-caption>span { grid-column:auto;grid-row:auto; } }
+.dashboard-new-menu { position:relative; }
+.dashboard-new-menu summary { list-style:none;display:grid;place-items:center;width:26px;height:28px;border-radius:5px;cursor:pointer;color:var(--text); }
+.dashboard-new-menu summary::-webkit-details-marker { display:none; }
+.dashboard-new-menu summary:hover { background:var(--hover-3); }
+.dashboard-new-menu>div { position:absolute;right:0;top:calc(100% + 6px);width:160px;padding:6px;background:var(--sidebar);border:1px solid var(--line);border-radius:9px;box-shadow:var(--popup-shadow); }
+.dashboard-new-menu button { display:flex;align-items:center;gap:8px;width:100%;border:0;border-radius:5px;padding:8px;background:transparent;color:var(--text);font:inherit;cursor:pointer; }
+.dashboard-new-menu button:hover { background:var(--hover-3); }
+.paper-home .home-btn-primary.is-secondary { background:var(--hover-2);color:var(--text);border:1px solid var(--line); }
+.dashboard-breadcrumb { display:flex;align-items:center;gap:8px;border:0;background:transparent;color:var(--muted);font:inherit;padding:8px 0;cursor:pointer; }
+.dashboard-folders { display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px;max-width:1152px;margin:0 auto 24px; }
+.dashboard-folder-card { display:grid;grid-template-columns:28px 1fr;align-items:center;gap:5px 10px;padding:16px;text-align:left;background:var(--sidebar);color:var(--text);border:1px solid var(--line);border-radius:10px;font:inherit;cursor:pointer; }
+.dashboard-folder-card:hover { background:var(--hover-2); }
+.dashboard-folder-card span { grid-column:2;color:var(--muted);font-size:11px; }
+.dashboard-folder-card { position:relative;min-height:88px;padding-right:112px; }
+.dashboard-folder-card strong { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.dashboard-folder-card .dashboard-folder-previews { position:absolute;right:18px;top:50%;width:76px;height:50px;transform:translateY(-50%);grid-column:auto; }
+.dashboard-folder-card .dashboard-folder-preview { position:absolute;left:calc(var(--preview-index) * 13px);top:calc(var(--preview-index) * -2px);display:grid;place-items:center;width:48px;height:50px;overflow:hidden;border:2px solid var(--sidebar);border-radius:5px;background:var(--field);box-shadow:0 2px 5px #0002;transform:rotate(calc(-7deg + var(--preview-index) * 6deg)); }
+.dashboard-folder-preview img { width:100%;height:100%;object-fit:cover;object-position:top center; }
+.dashboard-folder-preview svg { color:var(--muted); }
+.dashboard-modal-backdrop { position:fixed;inset:0;z-index:20000;display:grid;place-items:center;padding:24px;background:#0004; }
+.dashboard-folder-dialog { width:min(440px,100%);max-height:85vh;overflow:auto;padding:18px;background:var(--sidebar);color:var(--text);border:1px solid var(--line);border-radius:18px;box-shadow:0 12px 40px #0002; }
+.dashboard-folder-dialog h2 { margin:0 0 16px;font-size:19px;font-weight:500; }
+.dashboard-folder-crumbs { display:flex;align-items:center;gap:6px;margin:12px 0;color:var(--muted);font-size:13px; }
+.dashboard-folder-crumbs button { display:inline-flex;align-items:center;gap:8px;border:0;padding:4px 2px;background:transparent;color:inherit;font:inherit;cursor:pointer; }
+.dashboard-folder-crumbs button:hover { color:var(--text-strong); }
+.dashboard-folder-list .dashboard-folder-back { color:var(--muted); }
+.dashboard-folder-list form { padding:0 9px; }
+.dashboard-folder-list form label { margin:4px 0; }
+.dashboard-folder-dialog input:focus { outline:2px solid #8FA6CC;outline-offset:0; }
+.dashboard-folder-list { height:260px;overflow:auto;border:1px solid var(--line);border-radius:8px;padding:6px;background:var(--field); }
+.dashboard-folder-list button,.dashboard-folder-file { display:flex;align-items:center;gap:10px;width:100%;min-height:34px;padding:7px 9px;border:0;border-radius:5px;background:transparent;color:var(--text);font:inherit;text-align:left; }
+.dashboard-folder-list button svg:last-child { margin-left:auto; }
+.dashboard-folder-list button:hover { background:var(--hover-3); }
+.dashboard-folder-file { color:var(--muted);box-sizing:border-box; }
+.dashboard-folder-dialog footer { display:flex;gap:8px;align-items:center;margin-top:16px; }
+.dashboard-folder-dialog footer span { flex:1; }
+.dashboard-folder-dialog footer button { display:flex;align-items:center;gap:6px;border:1px solid var(--line);border-radius:6px;padding:7px 10px;background:var(--hover-2);color:var(--text);font:inherit;cursor:pointer; }
+.dashboard-folder-dialog footer button:hover { background:var(--hover-3); }
+.dashboard-folder-dialog label { display:grid;gap:8px;margin:12px 0; }
+.dashboard-folder-dialog input { box-sizing:border-box;width:100%;padding:9px;border:1px solid var(--line);border-radius:6px;background:var(--field);color:var(--text);font:inherit; }
+.paper-home .home-btn-primary { background: var(--home-text); color: var(--home-bg); }
+.paper-home .home-search { max-width: 320px; margin-bottom: 16px; }
+.paper-home .home-grid {
+  max-width: 1152px;
+  margin-inline: auto;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 20px;
+}
+.home-file-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  padding: 0;
+  font: inherit;
+  text-align: left;
+  color: var(--home-text);
+  background: var(--sidebar);
+  box-shadow: 0 1px 3px #0000000b;
+  cursor: pointer;
+}
+.home-file-card:hover { background: var(--home-hover); box-shadow: 0 2px 6px #00000014; }
+.home-file-caption { display: grid; gap: 3px; padding: 11px 12px; min-width: 0; }
+.home-file-caption strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; font-weight: 600; }
+.home-file-caption > span { color: var(--home-muted); font-size: 11px; }
+.home-file-preview { display: block; aspect-ratio: 3 / 2; background: var(--canvas); overflow: hidden; }
+.home-file-preview img { display: block; width: 100%; height: 100%; object-fit: contain; }
+@media (max-width: 900px) {
+  .paper-home .home-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 540px) {
+  .paper-home .home-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@property --file-rail-width {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 46px;
+}
+.app.has-file-strip { transition: --file-rail-width 320ms cubic-bezier(.2, .75, .25, 1); }
+.app.has-file-strip.is-home-view { --file-rail-width: 240px; }
+.home-titlebar-profile {
+  display: flex;
+  align-items: center;
+  flex: none;
+  width: var(--file-rail-width);
+  height: 100%;
+  padding-left: 8px;
+  box-sizing: border-box;
+  box-shadow: inset -1px 0 var(--line);
+  -webkit-app-region: no-drag;
+}
+.is-home-view .paper-home { --home-bg: #fbfbfb; }
+.is-home-view .paper-home .home-main { background:var(--home-bg); }
+[data-theme='dark'].is-home-view .paper-home { --home-bg:#303030; }
+.paper-home .leftbar-rail { overflow: hidden; }
+.home-file-preview { margin: 0 5px 5px; border-radius: 6px; }
+@media (prefers-reduced-motion: reduce) {
+  .app.has-file-strip { transition: none; }
+}
+.home-titlebar-profile { padding: 0 11px; gap: 8px; justify-content: space-between; }
+.dashboard-home-button { display:grid;place-items:center;flex:none;width:28px;height:28px;padding:0;border:0;border-radius:5px;background:transparent;color:var(--muted);cursor:pointer; }
+.dashboard-home-button:hover { background:var(--hover-3);color:var(--text); }
+.has-file-strip .file-tab.home-tab { position:relative;isolation:isolate;background:transparent; }
+.has-file-strip .file-tab.home-tab::before { content:'';position:absolute;left:50%;top:50%;width:30px;height:30px;transform:translate(-50%,-50%);border-radius:6px;background:transparent;z-index:-1;transition:background-color 120ms ease; }
+.has-file-strip .file-tab.home-tab:hover { background:transparent; }
+.has-file-strip .file-tab.home-tab:hover::before { background:var(--file-chrome-hover); }
+.dashboard-home-button[aria-current='page'] { background:var(--hover-3);color:var(--text); }
+.dashboard-home-button { transition:background-color 120ms ease,color 120ms ease; }
+.app.has-file-strip:not(.is-home-view) .workspace-page:not([hidden]) { animation:dashboard-file-enter 220ms ease-out both; }
+@keyframes dashboard-file-enter { from { opacity:0; } to { opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .app.has-file-strip:not(.is-home-view) .workspace-page:not([hidden]) { animation:none; } .has-file-strip .file-tab.home-tab::before,.dashboard-home-button { transition:none; } }
+.home-titlebar-profile .sidebar-profile-trigger { margin-left:auto;min-width:0; }
+.rightbar .sidebar-profile-avatar,.sidebar-ui-chip.right .sidebar-profile-avatar { width:36px;height:36px;font-size:15px; }
+.rightbar-chrome-row { min-height:44px;align-items:center; }
+.app.has-file-strip .rightbar-chrome-row { box-sizing:border-box;align-items:center;gap:8px; }
+.app.has-file-strip .rightbar-chrome-row>.sidebar-min,.app.has-file-strip .collapsed-right-ui-toggle { display:grid;place-items:center;width:36px;height:36px;min-height:36px;padding:0;flex:0 0 36px;align-self:center; }
+.app.has-file-strip .rightbar-chrome-row .sidebar-profile-trigger,.app.has-file-strip .sidebar-ui-chip.right .sidebar-profile-trigger { align-self:center;transform:none; }
+.has-file-strip .is-inset-canvas .sidebar-ui-chip.right.is-profile-chip { top:calc(var(--canvas-top-inset) + 16px);height:36px;box-sizing:border-box;padding:0;gap:8px;align-items:center;overflow:visible; }
+.workspace:has(.sidebar-ui-chip.right.is-profile-chip) .quick-edits-voice { right:16px;top:16px; }
+.workspace .quick-edits-voice { right:16px;top:16px; }
+.has-file-strip .is-inset-canvas .sidebar-ui-chip.right.is-profile-chip { right:68px; }
+.app .sidebar-profile-trigger { width:36px;height:36px;flex:none;justify-content:center; }
+.app .sidebar-profile-trigger .sidebar-profile-avatar { width:36px;height:36px;box-sizing:border-box;font-size:15px; }
+.app .sidebar-profile-trigger .sidebar-profile-chevron { display:none; }
+.app.has-file-strip .sidebar-profile-trigger { width:auto;min-width:0;max-width:none;height:28px;box-sizing:border-box;flex:0 0 auto;gap:4px; }
+.app.has-file-strip .sidebar-profile-trigger .sidebar-profile-avatar { width:26px;min-width:26px;max-width:26px;height:26px;min-height:26px;max-height:26px;box-sizing:border-box;flex:0 0 26px;font-size:11px; }
+.app .sidebar-profile-trigger .sidebar-profile-chevron { display:grid;width:16px;height:20px;background:transparent; }
+.app.has-file-strip .rightbar-chrome-row>.sidebar-min,.app.has-file-strip .collapsed-right-ui-toggle,.app.has-file-strip .collapsed-left-ui-toggle,.app.has-file-strip .leftbar-filehead .sidebar-min { display:grid;place-items:center;width:28px;height:28px;min-height:28px;padding:0;flex:0 0 28px;align-self:center; }
+.app.has-file-strip .rightbar-chrome-row .rightbar-zoom { display:flex;align-items:center;justify-content:center;gap:4px;height:28px;min-height:28px;width:auto;flex:none;align-self:center;white-space:nowrap; }
+.app.has-file-strip .leftbar-filehead { align-items:center;border-bottom:1px solid var(--line); }
+.has-file-strip .is-inset-canvas .sidebar-ui-chip.left.is-file-chip,.has-file-strip .is-inset-canvas .sidebar-ui-chip.right.is-profile-chip { top:calc(var(--canvas-top-inset) + 16px);height:28px;min-height:28px;padding-top:0;padding-bottom:0;align-items:center;box-sizing:border-box; }
+.has-file-strip .is-inset-canvas .sidebar-ui-chip.right.is-profile-chip { right:calc(2 * var(--canvas-frame-gap) + var(--canvas-ruler-inset) + var(--collapsed-controls-gap));gap:8px;flex-direction:row-reverse; }
+.workspace .quick-edits-voice { right:16px; }
+.workspace:has(.sidebar-ui-chip.right.is-profile-chip) .quick-edits-voice { right:calc(2 * var(--canvas-frame-gap) + var(--canvas-ruler-inset) + var(--collapsed-controls-gap) + 104px); }
+.workspace .quick-edits-voice { top:calc(16px + var(--canvas-ruler-inset,0px)); }
+.has-file-strip .is-inset-canvas .sidebar-ui-chip.left.is-file-chip,.has-file-strip .is-inset-canvas .sidebar-ui-chip.right.is-profile-chip { top:calc(var(--canvas-top-inset) + var(--canvas-ruler-inset) + 16px); }
+.app.has-file-strip .sidebar-ui-chip:is(.is-file-chip,.is-profile-chip) { height:32px;min-height:32px; }
+.app.has-file-strip .sidebar-ui-chip :is(.collapsed-left-ui-toggle,.collapsed-right-ui-toggle) { width:32px;height:32px;min-height:32px;flex-basis:32px; }
+.app.has-file-strip .sidebar-ui-chip :is(.collapsed-left-ui-toggle,.collapsed-right-ui-toggle)>svg { width:18px;height:18px; }
+.app.has-file-strip .sidebar-ui-chip.right .sidebar-profile-trigger { height:32px; }
+.app.has-file-strip .sidebar-ui-chip.right .sidebar-profile-avatar { width:28px;min-width:28px;max-width:28px;height:28px;min-height:28px;max-height:28px;flex-basis:28px;font-size:12px; }
+.workspace:has(.sidebar-ui-chip.right.is-profile-chip) .quick-edits-voice .vn-capsule { top:-2px;bottom:-2px;left:-6px;right:-6px;border-radius:20px; }
+.workspace:has(.sidebar-ui-chip.right.is-profile-chip) .quick-edits-voice .vn[data-phase='rec'] .vn-capsule { left:-138px; }
+.workspace:has(.sidebar-ui-chip.right.is-profile-chip) .quick-edits-voice .vn-glyph>svg { width:19px;height:19px; }
+.workspace:has(.sidebar-ui-chip.right.is-profile-chip) .quick-edits-voice .vn-settings { width:32px;height:32px;top:-2px;right:-2px; }
+.workspace:has(.sidebar-ui-chip.right.is-profile-chip) .quick-edits-voice .vn-settings>svg { width:16px;height:16px; }
+.app.has-file-strip .sidebar-ui-chip.right.is-profile-chip { display:flex;flex-direction:row;align-items:center;gap:6px;top:calc(var(--canvas-top-inset) + var(--canvas-ruler-inset) + 10px);height:44px;min-height:44px;padding:5px;border:1px solid var(--line);border-radius:10px;background:var(--sidebar);box-sizing:border-box; }
+.app.has-file-strip .sidebar-ui-chip.right.is-profile-chip .quick-edits-voice { position:relative;right:auto;top:auto;width:72px;height:28px;flex:0 0 auto;margin:0; }
+.app.has-file-strip .sidebar-ui-chip.right.is-profile-chip .quick-edits-voice:has(.vn[data-phase='rec']) { width:204px; }
+.app.has-file-strip .sidebar-ui-chip.right.is-profile-chip .vn-capsule { border:0;background:transparent; }
+.app.has-file-strip .sidebar-ui-chip.right.is-profile-chip .vn:hover .vn-capsule { background:transparent; }
+.app.has-file-strip .sidebar-ui-chip.right.is-profile-chip .vn-glyph { width:32px;height:32px; }
+.app.has-file-strip .sidebar-ui-chip.left.is-file-chip { display:flex;align-items:center;gap:6px;top:calc(var(--canvas-top-inset) + var(--canvas-ruler-inset) + 10px);height:44px;min-height:44px;padding:5px;border:1px solid var(--line);border-radius:10px;background:var(--sidebar);box-sizing:border-box; }
+.app.has-file-strip .sidebar-ui-chip.right.is-profile-chip .quick-edits-voice { width:80px; }
+.app.has-file-strip .sidebar-ui-chip.right.is-profile-chip .quick-edits-voice:has(.vn[data-phase='rec']) { width:212px; }
+.app.has-file-strip .sidebar-ui-chip.right.is-profile-chip .vn-capsule { display:none; }
+.home-titlebar-profile .home-profile-name { overflow:hidden;text-overflow:ellipsis;min-width:0;font-size:12px;margin-left:6px; }
+.home-profile-name { margin-left: 9px; font-size: 14px; font-weight: 600; white-space: nowrap; }
+.has-file-strip .paper-home .dashboard-rail {
+  justify-content: flex-start;
+  align-items: stretch;
+  gap: 12px;
+  padding: 12px 11px;
+}
+.dashboard-search,
+.dashboard-link,
+.dashboard-workspace {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  padding: 0 9px;
+  font: inherit;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.dashboard-search { border-radius: 7px; background: var(--hover-2); }
+.dashboard-rail .dashboard-search { min-height:28px;height:28px;box-sizing:border-box;font-size:13px;border-radius:5px; }
+.dashboard-starred { padding-top:9px;border-top:1px solid var(--line); }
+.dashboard-starred-file span { overflow:hidden;text-overflow:ellipsis; }
+.dashboard-starred-empty { padding:3px 9px;color:var(--muted);font-size:11px; }
+.home-file-card-wrap { position:relative;min-width:0; }
+.home-file-card-wrap .home-file-card { width:100%;height:100%; }
+.home-file-star { position:absolute;right:14px;top:14px;display:grid;place-items:center;width:26px;height:26px;padding:0;border:0;background:transparent;color:var(--muted);opacity:0;cursor:pointer;transition:opacity 120ms ease,color 120ms ease; }
+.home-file-card-wrap:hover .home-file-star,.home-file-card-wrap:focus-within .home-file-star,.home-file-star.is-starred { opacity:1; }
+.home-file-star:hover { background:transparent;color:var(--text); }
+.home-file-star.is-starred,.home-file-star.is-starred:hover { color:#d5a021; }
+.home-file-star.is-starred svg { animation:card-star-pop 300ms cubic-bezier(.2,.8,.3,1); }
+.home-file-star:focus-visible { outline:2px solid var(--muted);outline-offset:2px; }
+@keyframes card-star-pop { 0% { transform:scale(.7) rotate(-12deg); } 55% { transform:scale(1.22) rotate(7deg); } 100% { transform:scale(1) rotate(0); } }
+@media (prefers-reduced-motion:reduce) { .home-file-star { transition:none; } .home-file-star.is-starred svg { animation:none; } }
+.home-file-card-wrap .home-file-caption { padding-right:40px; }
+.dashboard-search input { min-width: 0; width: 100%; border: 0; background: none; color: var(--text); font: inherit; }
+.dashboard-search svg,
+.dashboard-link svg,
+.dashboard-workspace svg { flex: none; color: var(--muted); }
+.dashboard-group { display: grid; gap: 2px; }
+.dashboard-group.is-workspace { padding-top: 9px; border-top: 1px solid var(--line); }
+.dashboard-rail .dashboard-group.is-workspace,
+.dashboard-rail .dashboard-starred { margin-inline:-11px;padding-inline:11px; }
+.dashboard-workspace { font-weight: 600; }
+.dashboard-link { border: 0; border-radius: 7px; text-align: left; background: transparent; color: var(--text); cursor: pointer; }
+.dashboard-rail .dashboard-link { min-height:28px;height:28px;padding:0 9px;border-radius:5px;font-size:13px; }
+.dashboard-link:hover,
+.dashboard-link[aria-current='page'] { background: var(--hover-3); }
+
+.new-file-workspace {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  background: var(--sidebar);
+}
+.new-file-workspace > .slim-leftbar::after { display: none; }
+.has-file-strip .new-file-workspace .new-tab {
+  flex: 1;
+  min-width: 0;
+  overflow: auto;
+  background: var(--sidebar);
+  padding: clamp(32px, 7vh, 72px) 20px 36px;
+}
+.new-file-workspace .new-tab-inner { width: min(100%, 540px); }
+.new-file-heading { margin: 0 0 4px; color: var(--text); font-size: 23px; font-weight: 550; letter-spacing: -.025em; }
+.new-file-workspace .new-tab-actions { gap: 8px; }
+.new-file-workspace .new-tab-btn {
+  height: 36px;
+  border-radius: 7px;
+  border: 1px solid var(--line);
+  background: var(--hover-2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.new-file-workspace .new-tab-btn:hover { background: var(--hover-3); }
+.new-file-workspace .new-tab-search {
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--hover-2);
+}
+.new-file-workspace .new-tab-search input { color: var(--text); font-size: 13px; }
+.new-file-list-heading { margin: 8px 0 0; font-size: 12px; font-weight: 600; color: var(--muted); }
+.new-file-workspace .new-tab-row { min-height: 42px; border-radius: 6px; }
+.new-file-workspace .new-tab-row:hover { background: var(--hover-2); }
+.has-file-strip .paper-home .home-btn-primary {
+  border: 1px solid var(--line);
+  background: var(--hover-2);
+  color: var(--text);
+}
+.has-file-strip .paper-home .home-btn-primary:hover { background: var(--hover-3); }
+.new-file-workspace .new-tab-btn { min-height: 36px; }
+.new-file-workspace .new-tab-shortcut { color: var(--muted); font-size: 11px; }
+/* Home's profile button is smaller than the canvas one. */
+.app .home-titlebar-profile .sidebar-profile-trigger.is-compact .sidebar-profile-avatar { width:20px;min-width:20px;max-width:20px;height:20px;min-height:20px;max-height:20px;flex:0 0 20px;font-size:10px; }
+.app .home-titlebar-profile .sidebar-profile-trigger.is-compact .sidebar-profile-chevron { display:grid;width:14px;height:16px;background:transparent;color:var(--muted); }
+.is-home-view .paper-home .home-head { background: var(--home-bg); }
+/* Home's content area has a square top-left corner. */
+.is-home-view .paper-home > .slim-leftbar::after { display: none; }
+/* Home sidebar: hover is lighter than the selected row. */
+.paper-home .dashboard-link:hover:not([aria-current='page']) { background: color-mix(in srgb, var(--hover-3) 50%, transparent); }
+/* Home profile: avatar, then a chevron in its own round bubble of the same size. */
+.app .home-titlebar-profile .sidebar-profile-trigger.is-compact { gap: 4px; padding: 0; border-radius: 999px; }
+.app .home-titlebar-profile .sidebar-profile-trigger.is-compact:hover { background: transparent; }
+.app .home-titlebar-profile .sidebar-profile-trigger.is-compact .sidebar-profile-avatar { width:24px;min-width:24px;max-width:24px;height:24px;min-height:24px;max-height:24px;flex:0 0 24px;font-size:11px; }
+.app .home-titlebar-profile .sidebar-profile-trigger.is-compact .sidebar-profile-chevron { display:grid;place-items:center;width:24px;height:24px;border-radius:50%;background:var(--hover-3, #e8e8e8);color:var(--text); }
+.app .home-titlebar-profile .sidebar-profile-trigger.is-compact:hover .sidebar-profile-chevron { background:color-mix(in srgb, var(--text) 14%, transparent); }
+/* Profile: the chevron bubble sits right against the avatar, on Home and in files. */
+.app .home-titlebar-profile .sidebar-profile-trigger.is-compact { gap: 0; }
+.app.has-file-strip .sidebar-profile-trigger:not(.is-compact) { gap: 0; }
+.app.has-file-strip .sidebar-profile-trigger:not(.is-compact) .sidebar-profile-chevron { display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:var(--hover-3, #e8e8e8);color:var(--text); }
+.app.has-file-strip .sidebar-profile-trigger:not(.is-compact):hover .sidebar-profile-chevron { background:color-mix(in srgb, var(--text) 14%, transparent); }
+/* Home sidebar hover: a light wash, clearly lighter than the selected row. */
+.paper-home .dashboard-link:hover:not([aria-current='page']) { background: color-mix(in srgb, var(--hover-3) 35%, transparent); }
+/* The divider under the file name runs edge to edge of the panel. */
+.app.has-file-strip .leftbar-filehead { position: relative; border-bottom-color: transparent; }
+.app.has-file-strip .leftbar-filehead::after { content: ''; position: absolute; left: -32px; right: -32px; bottom: -1px; height: 1px; background: var(--line); pointer-events: none; }
+
+/* ── Home (light): an all-white page; the file cards keep their grey. ── */
+.app.is-home-view:not([data-theme='dark']) { --file-chrome: #ffffff; --sidebar: #ffffff; }
+.app.is-home-view:not([data-theme='dark']) .paper-home { --home-bg: #ffffff; background: #ffffff; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .slim-leftbar,
+.app.is-home-view:not([data-theme='dark']) .paper-home .dashboard-rail,
+.app.is-home-view:not([data-theme='dark']) .file-tabs { background: #ffffff; }
+.app.is-home-view:not([data-theme='dark']) .home-file-card { background: #f4f4f4; }
+.app.is-home-view:not([data-theme='dark']) .home-file-preview { background: #ebebeb; }
+.app.is-home-view:not([data-theme='dark']) .dashboard-search { background: #f3f3f3; }
+
+/* ── Home rail, sized like the nav design: 14px grey section labels, 20px semibold links, 16px between sections. ── */
+.has-file-strip .paper-home .dashboard-rail { gap: 16px; padding: 12px 12px 20px; }
+.paper-home .dashboard-rail .dashboard-search { height: 36px; min-height: 36px; padding: 0 10px; border-radius: 8px; font-size: 15px; }
+.paper-home .dashboard-group { gap: 0; }
+.paper-home .dashboard-group.is-workspace, .paper-home .dashboard-starred { padding-top: 0; border-top: 0; }
+.paper-home .dashboard-rail .dashboard-link {
+  height: 34px; min-height: 34px; padding: 0 8px; gap: 0; border-radius: 8px;
+  font-size: 20px; font-weight: 600; line-height: 26px; color: #141414; letter-spacing: -0.01em;
+}
+.paper-home .dashboard-rail .dashboard-link > svg { display: none; }
+.paper-home .dashboard-workspace, .paper-home .dashboard-rail .dashboard-starred-heading {
+  height: 36px; min-height: 36px; padding: 0 8px; gap: 6px;
+  font-size: 14px; font-weight: 600; line-height: 20px; letter-spacing: 0.2px; color: #707070;
+}
+.paper-home .dashboard-workspace > svg { display: none; }
+.paper-home .dashboard-rail .dashboard-starred-heading > svg { display: block; width: 12px; height: 12px; color: #707070; }
+.paper-home .dashboard-rail .dashboard-starred-heading:hover { background: transparent; color: #141414; }
+.paper-home .dashboard-rail .dashboard-starred-file { font-size: 16px; height: 30px; min-height: 30px; }
+.paper-home .dashboard-starred-empty { padding: 2px 8px; font-size: 13px; color: #8a8a8a; }
+.paper-home .dashboard-link:hover:not([aria-current='page']) { background: #f6f6f6; }
+.paper-home .dashboard-link[aria-current='page'] { background: #efefef; }
+.paper-home .invite-card { margin: 0; }
+[data-theme='dark'] .paper-home .dashboard-rail .dashboard-link { color: #f2f2f2; }
+[data-theme='dark'] .paper-home .dashboard-workspace, [data-theme='dark'] .paper-home .dashboard-rail .dashboard-starred-heading { color: #9a9a9a; }
+[data-theme='dark'] .paper-home .dashboard-link:hover:not([aria-current='page']) { background: #2c2c2c; }
+[data-theme='dark'] .paper-home .dashboard-link[aria-current='page'] { background: #343434; }
+/* Home rail: links a touch smaller, and the rail keeps its grey against the white page. */
+.paper-home .dashboard-rail .dashboard-link { height: 32px; min-height: 32px; font-size: 17px; line-height: 22px; }
+.app.is-home-view:not([data-theme='dark']) { --sidebar: #f5f5f5; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .slim-leftbar,
+.app.is-home-view:not([data-theme='dark']) .paper-home .dashboard-rail { background: #f5f5f5; }
+.app.is-home-view:not([data-theme='dark']) .dashboard-search { background: #ebebeb; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .dashboard-link:hover:not([aria-current='page']) { background: #eeeeee; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .dashboard-link[aria-current='page'] { background: #e6e6e6; }
+/* Home: the top bar is grey again, matching the rail. */
+.app.is-home-view:not([data-theme='dark']) { --file-chrome: #f5f5f5; }
+.app.is-home-view:not([data-theme='dark']) .file-tabs { background: #f5f5f5; }
+/* Home invite card: the same type sizes as the rail (17px title like the links, 14px body like the labels). */
+.paper-home .invite-card { padding: 14px; gap: 6px; }
+.paper-home .invite-card strong { font-size: 17px; font-weight: 600; line-height: 22px; color: #141414; }
+.paper-home .invite-card p { font-size: 14px; line-height: 20px; margin-bottom: 10px; }
+.paper-home .invite-card-button { height: 34px; font-size: 14px; }
+.paper-home .invite-card-button svg { width: 16px; height: 16px; }
+[data-theme='dark'] .paper-home .invite-card strong { color: #f2f2f2; }
+/* Home invite card: a step smaller than the rail links. */
+.paper-home .invite-card strong { font-size: 15px; line-height: 20px; }
+.paper-home .invite-card p { font-size: 13px; line-height: 18px; }
+.paper-home .invite-card-button { height: 32px; font-size: 13px; }
+.paper-home .invite-card-button svg { width: 15px; height: 15px; }
+/* Home file cards: the same sizes as the rail — 17px semibold name, 14px time. */
+.paper-home .home-file-caption { gap: 4px; padding: 14px 16px; }
+.paper-home .home-file-caption strong { font-size: 17px; font-weight: 600; line-height: 22px; }
+.paper-home .home-file-caption > span { font-size: 14px; line-height: 20px; }
+
+/* Home rail: New file under the content, the profile pinned to the bottom (from the selected designs). */
+.paper-home .dashboard-rail { display: flex; flex-direction: column; min-height: 100%; box-sizing: border-box; }
+.paper-home .dashboard-new-file {
+  display: flex; align-items: center; justify-content: center; width: 100%; height: 39px; flex: none; padding: 0 20px;
+  border: 1px solid #e3e3e3; border-radius: 999px; background: #ffffff; color: #111111; cursor: pointer;
+  font-family: var(--font); font-size: 14px; font-weight: 500; line-height: 15.75px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .05);
+}
+.paper-home .dashboard-new-file:hover { background: #fafafa; border-color: #d6d6d6; }
+.paper-home .dashboard-new-file:focus-visible { outline: 2px solid #1e2b5e; outline-offset: 2px; }
+.paper-home .dashboard-rail-profile { margin-top: auto; flex: none; }
+.rail-profile {
+  display: flex; align-items: center; gap: 16px; width: 100%; height: 32px; padding: 0 8px; box-sizing: border-box;
+  border: 0; border-radius: 8px; background: transparent; color: #111111; cursor: pointer; text-align: left;
+  font-family: var(--font); font-size: 13px; font-weight: 500; line-height: 18px;
+}
+.rail-profile:hover, .rail-profile[aria-expanded='true'] { background: #ececec; }
+.rail-profile-icon { flex: none; color: #1e2b5e; }
+.rail-profile-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-profile-more { flex: none; color: #111111; }
+.sidebar-profile-popup.is-rail { transform-origin: bottom left; }
+[data-theme='dark'] .paper-home .dashboard-new-file { background: #2a2a2a; border-color: #3a3a3a; color: #f2f2f2; }
+[data-theme='dark'] .rail-profile { color: #f2f2f2; }
+[data-theme='dark'] .rail-profile:hover, [data-theme='dark'] .rail-profile[aria-expanded='true'] { background: #333; }
+[data-theme='dark'] .rail-profile-icon { color: #8FA6CC; }
+[data-theme='dark'] .rail-profile-more { color: #f2f2f2; }
+
+/* Taller top tab bar (Home and files): 48px strip, 32px tabs. The native window buttons match (47px overlay). */
+.has-file-strip .file-tabs { height: 48px; }
+.file-tabs::after { top: 47px !important; }
+.has-file-strip .file-tab { height: 32px; padding: 0 12px; font-size: 13px; border-radius: 16px; }
+.has-file-strip .file-tab svg { width: 14px; height: 14px; }
+.has-file-strip .file-tabs-new, .has-file-strip .file-tabs-history { width: 30px; height: 30px; border-radius: 6px; }
+.has-file-strip .file-tabs-new svg, .has-file-strip .file-tabs-history svg { width: 14px; height: 14px; }
+.has-file-strip .file-tab-close { width: 16px; height: 16px; }
+.has-file-strip .titlebar-history-logo { top: 17px; }
+/* Home: the Scobe logo takes the Home icon's place at the top left (and leaves the top right). */
+.home-titlebar-logo { display: flex; align-items: center; height: 32px; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: #111111; cursor: pointer; }
+.home-titlebar-logo:hover { background: var(--file-chrome-hover); }
+[data-theme='dark'] .home-titlebar-logo { color: #f2f2f2; }
+.app.is-home-view .titlebar-scobe-logo { display: none; }
+.has-file-strip .file-tabs-history { top: 0; width: 46px; height: 48px; border-radius: 0; }
+.has-file-strip .file-tabs-history svg { width: 17px; height: 17px; }
+.has-file-strip .titlebar-history-logo { top: 18px; }
+/* Home: logo at its usual size and grey; the whole page white (the file cards keep their grey). */
+.home-titlebar-logo { color: #858585; height: 28px; }
+.app.is-home-view:not([data-theme='dark']) { --file-chrome: #ffffff; --sidebar: #ffffff; }
+.app.is-home-view:not([data-theme='dark']) .file-tabs,
+.app.is-home-view:not([data-theme='dark']) .paper-home .slim-leftbar,
+.app.is-home-view:not([data-theme='dark']) .paper-home .dashboard-rail { background: #ffffff; }
+.app.is-home-view:not([data-theme='dark']) .dashboard-search { background: #f3f3f3; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .dashboard-link:hover:not([aria-current='page']) { background: #f6f6f6; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .dashboard-link[aria-current='page'] { background: #efefef; }
+.app.is-home-view:not([data-theme='dark']) .rail-profile:hover, .app.is-home-view:not([data-theme='dark']) .rail-profile[aria-expanded='true'] { background: #f3f3f3; }
+/* Home rail: Starred matches "Your workspace"; New file and Search are thin grey bars of the same height;
+   the profile spans the full width of the rail. */
+.paper-home .dashboard-rail .dashboard-link.dashboard-starred-heading { height: 36px; min-height: 36px; font-size: 14px; font-weight: 600; line-height: 20px; letter-spacing: 0.2px; color: #707070; }
+.paper-home .dashboard-rail .dashboard-search { height: 32px; min-height: 32px; border-radius: 8px; font-size: 14px; }
+.paper-home .dashboard-new-file { height: 32px; border: 0; border-radius: 8px; background: #f3f3f3; box-shadow: none; }
+.paper-home .dashboard-new-file:hover { background: #ebebeb; border: 0; }
+.app.is-home-view:not([data-theme='dark']) .dashboard-search { background: #f3f3f3; }
+.paper-home .dashboard-rail-profile { margin-inline: -12px; margin-bottom: -20px; border-top: 1px solid var(--line); }
+.paper-home .dashboard-rail-profile .rail-profile { height: 52px; padding: 0 20px; border-radius: 0; }
+[data-theme='dark'] .paper-home .dashboard-new-file { background: #2c2c2c; }
+[data-theme='dark'] .paper-home .dashboard-new-file:hover { background: #333; }
+/* Profile row: full rail width (its wrapper too), with the profile picture. Logo in black. */
+.paper-home .dashboard-rail-profile .rightbar-avatars { display: block; width: 100%; }
+.paper-home .dashboard-rail-profile .rail-profile { width: 100%; gap: 12px; }
+.paper-home .rail-profile .sidebar-profile-avatar { width: 26px; height: 26px; min-width: 26px; font-size: 12px; }
+.home-titlebar-logo { color: #111111; }
+[data-theme='dark'] .home-titlebar-logo { color: #f2f2f2; }
+/* Home file cards: white with a thin stroke, and smaller text. */
+.app.is-home-view:not([data-theme='dark']) .home-file-card { background: #ffffff; box-shadow: inset 0 0 0 1px #e6e6e6; }
+.app.is-home-view:not([data-theme='dark']) .home-file-card:hover { box-shadow: inset 0 0 0 1px #d4d4d4; }
+.app.is-home-view:not([data-theme='dark']) .home-file-preview { background: #f4f4f4; }
+[data-theme='dark'] .paper-home .home-file-card { box-shadow: inset 0 0 0 1px #3a3a3a; }
+.paper-home .home-file-caption { gap: 2px; padding: 12px 14px; }
+.paper-home .home-file-caption strong { font-size: 14px; line-height: 20px; }
+.paper-home .home-file-caption > span { font-size: 12px; line-height: 16px; }
+
+/* Home file cards, from the selected design: a square preview with a white inner stroke, then the
+   name centered under it and a folder · time · avatar line. Inter, 24px grid. */
+.paper-home .home-grid:not(.is-list-view) { max-width: 1152px; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 24px; }
+.paper-home .home-grid:not(.is-list-view) .home-file-card {
+  background: transparent !important; box-shadow: none !important; border-radius: 0; overflow: visible; text-align: center; color: #000; font-family: var(--font);
+}
+.paper-home .home-grid:not(.is-list-view) .home-file-preview {
+  position: relative; aspect-ratio: 1 / 1; margin: 0; border-radius: 12px; overflow: hidden; background: #f7f7f7 !important;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .06), 0 1px 3px rgba(0, 0, 0, .06);
+}
+.paper-home .home-grid:not(.is-list-view) .home-file-preview::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 3px #ffffff; pointer-events: none; }
+.paper-home .home-grid:not(.is-list-view) .home-file-preview img { object-fit: cover; object-position: top center; }
+.paper-home .home-grid:not(.is-list-view) .home-file-card:hover .home-file-preview { box-shadow: 0 0 0 1px rgba(0, 0, 0, .12), 0 4px 12px rgba(0, 0, 0, .08); }
+.paper-home .home-grid:not(.is-list-view) .home-file-caption { display: grid; justify-items: center; gap: 0; padding: 8px 4px 0 !important; }
+.paper-home .home-grid:not(.is-list-view) .home-file-caption strong { max-width: 100%; font-size: 14px; font-weight: 500; line-height: 21px; color: #000; }
+.home-file-meta { display: flex; align-items: center; justify-content: center; gap: 6.5px; min-width: 0; max-width: 100%; font-size: 12px; line-height: 15.6px; }
+.home-file-meta b { font-weight: 400; color: rgba(0, 0, 0, .85); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.home-file-meta time { color: rgba(0, 0, 0, .55); white-space: nowrap; }
+.home-file-owner { display: grid; place-items: center; flex: none; width: 16px; height: 16px; border-radius: 50%; overflow: hidden; color: #fff; font-size: 9px; font-weight: 600; }
+.home-file-owner img { width: 100%; height: 100%; object-fit: cover; }
+.is-list-view .home-file-meta { justify-content: flex-start; }
+.paper-home .home-grid:not(.is-list-view) .home-file-star { top: 10px; right: 10px; background: rgba(255, 255, 255, .9); border-radius: 6px; }
+[data-theme='dark'] .paper-home .home-grid:not(.is-list-view) .home-file-card { color: #f2f2f2; }
+[data-theme='dark'] .paper-home .home-grid:not(.is-list-view) .home-file-caption strong { color: #f2f2f2; }
+[data-theme='dark'] .paper-home .home-grid:not(.is-list-view) .home-file-preview { background: #2a2a2a !important; }
+[data-theme='dark'] .paper-home .home-grid:not(.is-list-view) .home-file-preview::after { box-shadow: inset 0 0 0 3px #1f1f1f; }
+[data-theme='dark'] .home-file-meta b { color: rgba(255, 255, 255, .85); }
+[data-theme='dark'] .home-file-meta time { color: rgba(255, 255, 255, .55); }
+.paper-home .home-grid:not(.is-list-view) .home-file-preview img { object-fit: contain; object-position: center; padding: 10px; box-sizing: border-box; }
+
+/* ── Home content, from the selected design (Scobe copy, Scobe greys). ── */
+.app.is-home-view:not([data-theme='dark']) .paper-home .home-main { --home-bg: #f5f5f5; background: #f5f5f5; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .home-main .home-head { background: #f5f5f5; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .home-grid:not(.is-list-view) .home-file-preview { background: #ffffff !important; }
+.paper-home .home-head.home-toolbar { display: flex; align-items: center; justify-content: flex-end; gap: 12px; margin-bottom: 0; padding-block: 14px; border-bottom: 1px solid transparent; transition: background-color .18s ease, border-color .18s ease; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .has-compact-header .home-head.home-toolbar { background: #ffffff; border-bottom-color: #e6e6e6; }
+[data-theme='dark'] .paper-home .has-compact-header .home-head.home-toolbar { background: #1f1f1f; border-bottom-color: #333; }
+.home-toolbar-left { flex: 1; min-width: 0; }
+.paper-home .home-toolbar .dashboard-view-switch { margin: 0; }
+.home-sort { display: flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #141414; font: inherit; font-family: var(--font); font-size: 13px; cursor: pointer; }
+.home-sort:hover { background: #ebebeb; }
+.home-search { display: flex; align-items: center; gap: 8px; width: min(280px, 32vw); height: 32px; padding: 0 12px; box-sizing: border-box; border-radius: 8px; background: #ebebeb; color: #707070; }
+.home-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: #141414; font: inherit; font-family: var(--font); font-size: 14px; }
+.home-search:focus-within { box-shadow: 0 0 0 2px #1e2b5e33; background: #ffffff; }
+
+.home-welcome { position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 40px; margin: 0 calc(-1 * var(--dashboard-gutter, 40px)) 24px; padding: 20px 56px 24px var(--dashboard-gutter, 40px); background: #ececec; font-family: var(--font); }
+.home-welcome-tip { display: grid; justify-items: start; align-content: start; gap: 4px; min-width: 0; }
+.home-welcome-icon { display: grid; place-items: center; width: 34px; height: 34px; margin-bottom: 8px; border-radius: 9px; }
+.home-welcome-icon.is-blue { background: #E6EBF3; color: #304D7A; }
+.home-welcome-icon.is-violet { background: #ece4ff; color: #6a3fd8; }
+.home-welcome-icon.is-green { background: #dcf3e6; color: #1d7a48; }
+.home-welcome h2 { margin: 0; font-size: 16px; font-weight: 700; line-height: 20.8px; color: #000; }
+.home-welcome p { margin: 0; max-width: 280px; font-size: 13px; line-height: 19.5px; color: rgba(0, 0, 0, .55); }
+.home-welcome-tip > button { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; padding: 0; border: 0; background: transparent; color: #000; font: inherit; font-size: 14px; font-weight: 600; line-height: 21px; cursor: pointer; }
+.home-welcome-tip > button svg { transition: transform .15s ease; }
+.home-welcome-tip > button:hover svg { transform: translateX(3px); }
+.home-welcome-close { position: absolute; top: 16px; right: 16px; display: grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: rgba(0, 0, 0, .08); color: #141414; cursor: pointer; }
+.home-welcome-close:hover { background: rgba(0, 0, 0, .14); }
+.home-notice { display: flex; align-items: center; gap: 10px; margin: 0 0 32px; padding: 12px 16px; border-radius: 6px; background: rgba(0, 0, 0, .04); color: rgba(0, 0, 0, .7); font-family: var(--font); font-size: 13px; line-height: 19.5px; }
+.home-notice p { margin: 0; }
+.home-notice button { display: inline-flex; align-items: center; gap: 4px; flex: none; padding: 0; border: 0; background: transparent; color: #000; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.home-title { margin: 0 0 24px; font-family: var(--font); }
+.home-title h1 { margin: 0; font-size: 24px; font-weight: 700; line-height: 36px; color: #000; }
+.home-title p { margin: 0; font-size: 14px; line-height: 21px; color: rgba(0, 0, 0, .7); }
+@media (max-width: 900px) { .home-welcome { grid-template-columns: 1fr; gap: 20px; } }
+[data-theme='dark'] .home-welcome { background: #262626; }
+[data-theme='dark'] .home-welcome h2, [data-theme='dark'] .home-welcome-tip > button, [data-theme='dark'] .home-title h1, [data-theme='dark'] .home-notice button { color: #f2f2f2; }
+[data-theme='dark'] .home-welcome p { color: rgba(255, 255, 255, .55); }
+[data-theme='dark'] .home-notice { background: rgba(255, 255, 255, .05); color: rgba(255, 255, 255, .7); }
+[data-theme='dark'] .home-title p { color: rgba(255, 255, 255, .7); }
+[data-theme='dark'] .home-search { background: #2a2a2a; color: #9a9a9a; }
+[data-theme='dark'] .home-search input, [data-theme='dark'] .home-sort { color: #f2f2f2; }
+[data-theme='dark'] .home-welcome-close { background: rgba(255, 255, 255, .1); color: #f2f2f2; }
+
+/* Starred files in the rail: smaller than the main links. */
+.paper-home .dashboard-rail .dashboard-starred-file { height: 28px; min-height: 28px; font-size: 14px; font-weight: 500; line-height: 20px; }
+/* Keep the notice, title and band content lined up with the centered card grid. */
+.paper-home .home-notice, .paper-home .home-title { max-width: 1152px; margin-inline: auto; }
+.paper-home .home-notice { margin-bottom: 32px; }
+.paper-home .home-welcome { padding-inline: max(var(--dashboard-gutter, 40px), calc((100% - 1152px) / 2)) max(56px, calc((100% - 1152px) / 2)); }
+/* Home: four cards a row, a white page again, and Scobe's own font throughout. */
+.paper-home .home-grid:not(.is-list-view) { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 1100px) { .paper-home .home-grid:not(.is-list-view) { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .paper-home .home-grid:not(.is-list-view) { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.app.is-home-view:not([data-theme='dark']) .paper-home .home-main { --home-bg: #ffffff; background: #ffffff; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .home-main .home-head { background: #ffffff; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .home-grid:not(.is-list-view) .home-file-preview { background: #f4f4f4 !important; }
+.app.is-home-view:not([data-theme='dark']) .home-welcome { background: #f5f5f5; }
+.app.is-home-view:not([data-theme='dark']) .home-search { background: #f3f3f3; }
+.app.is-home-view:not([data-theme='dark']) .home-sort:hover { background: #f3f3f3; }
+.paper-home, .paper-home :is(button, input, h1, h2, h3, p, span, b, strong, time, small, label) { font-family: var(--font); }
+
+/* Home rail a little wider. */
+.app.has-file-strip.is-home-view { --file-rail-width: 264px; }
+
+/* ── Home toolbar, laid out like the selected design ── */
+.paper-home .home-head.home-toolbar { justify-content: space-between; gap: 16px; }
+.home-tools { display: flex; align-items: center; justify-content: flex-end; gap: 10px; flex: 1; min-width: 0; }
+.home-tool { position: relative; display: grid; place-items: center; width: 36px; height: 34px; padding: 0; border: 0; border-radius: 8px; background: transparent; color: #141414; cursor: pointer; }
+.home-tool:hover { background: #f1f1f1; }
+.home-tool.is-on { background: #ececfd; color: #5b5bd6; }
+.home-view { position: relative; display: flex; align-items: center; gap: 6px; }
+.home-view-grid { display: flex; align-items: center; border-radius: 8px; }
+.home-view-grid.is-on { background: #ececfd; }
+.home-view-grid .home-tool { border-radius: 8px 0 0 8px; }
+.home-view-grid .home-tool.is-chevron { width: 26px; border-radius: 0 8px 8px 0; color: #5b5bd6; box-shadow: inset 1px 0 0 rgba(91, 91, 214, .14); }
+.home-view-grid:not(.is-on) .home-tool.is-chevron { color: #8a8a8a; box-shadow: none; }
+.home-view-grid.is-on .home-tool { color: #5b5bd6; background: transparent; }
+.home-view-grid.is-on .home-tool:hover { background: #e2e2fb; }
+.home-tool.is-chevron svg { transition: transform .15s ease; }
+.home-tools-dots { width: 2px; height: 14px; margin: 0 2px; background-image: radial-gradient(circle, #b5b5b5 0.9px, transparent 1.1px); background-size: 2px 4px; }
+.home-filter { position: relative; }
+.paper-home .home-tools .home-search { flex: 0 1 380px; width: auto; min-width: 160px; height: 36px; border-radius: 10px; background: #f1f1f1; }
+.paper-home .home-tools .home-search input::placeholder { color: #9a9a9a; }
+/* Tooltips like the design: dark pill with the shortcut under the label. */
+.home-tool[data-tip]:hover::after { content: attr(data-tip); position: absolute; top: calc(100% + 8px); left: 50%; transform: translateX(-50%); z-index: 20; padding: 7px 10px; border-radius: 8px; background: #1b1b1b; color: #fff; font: 500 12px/1.3 var(--font); white-space: nowrap; pointer-events: none; }
+.home-tool[data-key]:hover::after { content: attr(data-tip) '\A' 'Press ' attr(data-key); white-space: pre; text-align: left; }
+.home-tool[aria-expanded='true']::after { display: none; }
+.home-menu { position: absolute; top: calc(100% + 8px); left: 0; z-index: 30; display: grid; gap: 1px; min-width: 168px; padding: 6px; background: #ffffff; border: 1px solid #e6e6e6; border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, .12); transform-origin: top left; }
+.home-filter .home-menu { left: auto; right: 0; transform-origin: top right; }
+.home-menu-label { padding: 6px 8px 6px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: #8a8a8a; }
+.home-menu button { display: flex; align-items: center; gap: 10px; height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: #141414; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.home-menu button span { flex: 1; }
+.home-menu button svg:first-child { color: #9a9a9a; }
+.home-menu button:hover { background: #f3f3f3; }
+.home-menu button.is-on { background: #ececfd; color: #5b5bd6; }
+.home-menu button.is-on svg { color: #5b5bd6; }
+[data-theme='dark'] .home-tool { color: #f2f2f2; }
+[data-theme='dark'] .home-tool:hover { background: #2c2c2c; }
+[data-theme='dark'] .home-tool.is-on, [data-theme='dark'] .home-view-grid.is-on, [data-theme='dark'] .home-menu button.is-on { background: #2b2b4a; color: #a9a9ff; }
+[data-theme='dark'] .home-view-grid.is-on .home-tool { color: #a9a9ff; }
+[data-theme='dark'] .home-menu { background: #2a2a2a; border-color: #3a3a3a; }
+[data-theme='dark'] .home-menu button { color: #f2f2f2; }
+[data-theme='dark'] .home-menu button:hover { background: #333; }
+[data-theme='dark'] .paper-home .home-tools .home-search { background: #2a2a2a; }
+
+/* ── Home tips band, exactly as the selected design (Scobe font): 20/16/24/40 padding, 40px between tips,
+      2% ink wash, 32px art, 16px bold title, 13px body at 55%, 14px semibold link with an arrow. ── */
+.paper-home .home-welcome {
+  display: flex; align-items: flex-start; gap: 40px; padding: 20px 16px 24px 40px; margin: 0 0 24px;
+  max-width: 1152px; margin-inline: auto; box-sizing: border-box; border-radius: 0; background: rgba(0, 0, 0, .02) !important;
+}
+.paper-home .home-welcome-tip { display: flex; flex-direction: column; align-items: flex-start; gap: 0; flex: 0 1 252px; min-width: 0; }
+.paper-home .home-welcome-tip > svg { flex: none; margin-bottom: 8px; }
+.paper-home .home-welcome h2 { margin: 4px 0 0; font-size: 16px; font-weight: 700; line-height: 20.8px; color: #000; }
+.paper-home .home-welcome p { margin: 4px 0 0; max-width: 252px; font-size: 13px; line-height: 19.5px; color: rgba(0, 0, 0, .55); }
+.paper-home .home-welcome-tip > button { margin-top: 16px; gap: 6px; font-size: 14px; font-weight: 600; line-height: 21px; }
+.paper-home .home-welcome-close { position: static; margin-left: auto; flex: none; width: 20px; height: 20px; background: rgba(0, 0, 0, .1); color: #000; }
+[data-theme='dark'] .paper-home .home-welcome { background: rgba(255, 255, 255, .03) !important; }
+[data-theme='dark'] .paper-home .home-welcome h2, [data-theme='dark'] .paper-home .home-welcome-tip > button { color: #f2f2f2; }
+[data-theme='dark'] .paper-home .home-welcome-close { background: rgba(255, 255, 255, .12); color: #f2f2f2; }
+
+/* Main page: a very light grey that turns white once you scroll (the rail stays as it is). */
+.app.is-home-view:not([data-theme='dark']) .paper-home .home-main { background: #fafafa; transition: background-color .2s ease; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .home-main .home-head { background: #fafafa; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .home-main:has(.has-compact-header),
+.app.is-home-view:not([data-theme='dark']) .paper-home .home-main:has(.has-compact-header) .home-head { background: #ffffff; }
+
+/* Home: grey logo, grey (not lavender) active states in the grid controls, and a grey top bar. */
+.home-titlebar-logo, [data-theme='dark'] .home-titlebar-logo { color: #858585; }
+.home-titlebar-logo:hover { color: #5c5c5c; }
+.home-tool.is-on, .home-view-grid.is-on, .home-menu button.is-on { background: #ececec; color: #141414; }
+.home-view-grid.is-on .home-tool, .home-view-grid .home-tool.is-chevron, .home-menu button.is-on svg { color: #141414; }
+.home-view-grid .home-tool.is-chevron { box-shadow: inset 1px 0 0 rgba(0, 0, 0, .08); }
+.home-view-grid.is-on .home-tool:hover { background: #e2e2e2; }
+[data-theme='dark'] .home-tool.is-on, [data-theme='dark'] .home-view-grid.is-on, [data-theme='dark'] .home-menu button.is-on { background: #333; color: #f2f2f2; }
+[data-theme='dark'] .home-view-grid.is-on .home-tool, [data-theme='dark'] .home-view-grid .home-tool.is-chevron { color: #f2f2f2; }
+.app.is-home-view:not([data-theme='dark']) { --file-chrome: #fafafa; }
+.app.is-home-view:not([data-theme='dark']) .file-tabs { background: #fafafa; }
+/* Home on scroll: the page stays light grey; the top section (title bar and toolbar) turns white.
+   The top of the left rail (the logo area) is always white, like the rail. */
+.app.is-home-view:not([data-theme='dark']) .paper-home .home-main:has(.has-compact-header) { background: #fafafa; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .home-main .has-compact-header .home-head { background: #ffffff; }
+.app.is-home-view:not([data-theme='dark']):has(.has-compact-header) .file-tabs { background: #ffffff; }
+.app.is-home-view:not([data-theme='dark']) .file-tabs { transition: background-color .18s ease; }
+.app.is-home-view:not([data-theme='dark']) .home-titlebar-profile { background: #ffffff; align-self: stretch; }
+/* Home rail text a step smaller. */
+.paper-home .dashboard-rail .dashboard-link { height: 30px; min-height: 30px; font-size: 15px; line-height: 20px; }
+.paper-home .dashboard-workspace, .paper-home .dashboard-rail .dashboard-link.dashboard-starred-heading { height: 32px; min-height: 32px; font-size: 13px; line-height: 18px; }
+.paper-home .dashboard-rail .dashboard-starred-file { height: 26px; min-height: 26px; font-size: 13px; line-height: 18px; }
+.paper-home .dashboard-starred-empty { font-size: 12px; }
+.paper-home .dashboard-rail .dashboard-search { font-size: 13px; }
+.paper-home .dashboard-new-file { font-size: 13px; }
+.paper-home .dashboard-rail-profile .rail-profile { font-size: 12.5px; }
+/* Home rail: a little narrower, content nearer the top, and no divider line on its right. No line under the toolbar on scroll. */
+.app.has-file-strip.is-home-view { --file-rail-width: 248px; }
+.has-file-strip .paper-home .dashboard-rail { padding-top: 4px; gap: 12px; }
+.app.is-home-view .paper-home .slim-leftbar, .app.is-home-view .paper-home .slim-leftbar .leftbar-rail, .app.is-home-view .home-titlebar-profile { box-shadow: none !important; border-right: 0 !important; }
+.app.is-home-view .paper-home .slim-leftbar::after { display: none; }
+.app.is-home-view:not([data-theme='dark']) .paper-home .has-compact-header .home-head.home-toolbar,
+[data-theme='dark'] .paper-home .has-compact-header .home-head.home-toolbar { border-bottom-color: transparent; }
+/* File tabs: no outlines — a soft shade for tabs, a deeper one for the open tab. */
+.has-file-strip .file-tabs-list .file-tab { border: 0; box-shadow: none; background: rgba(0, 0, 0, .04); color: #555; }
+.has-file-strip .file-tabs-list .file-tab:hover { background: rgba(0, 0, 0, .07); }
+.has-file-strip .file-tabs-list .file-tab.active { border: 0; box-shadow: none; background: rgba(0, 0, 0, .1); color: #111; }
+[data-theme='dark'] .has-file-strip .file-tabs-list .file-tab, .has-file-strip[data-theme='dark'] .file-tabs-list .file-tab { background: rgba(255, 255, 255, .05); color: #b5b5b5; }
+[data-theme='dark'] .has-file-strip .file-tabs-list .file-tab:hover, .has-file-strip[data-theme='dark'] .file-tabs-list .file-tab:hover { background: rgba(255, 255, 255, .09); }
+[data-theme='dark'] .has-file-strip .file-tabs-list .file-tab.active, .has-file-strip[data-theme='dark'] .file-tabs-list .file-tab.active { background: rgba(255, 255, 255, .14); color: #f2f2f2; }
+
+/* ── File cards on hover: a "•••" options button (top right) and a select box (bottom left) on the preview. ── */
+.paper-home .home-grid:not(.is-list-view) .home-file-card-wrap { position: relative; container-type: inline-size; }
+.home-file-more {
+  position: absolute; top: 8px; right: 8px; z-index: 2; display: grid; place-items: center; width: 34px; height: 26px; padding: 0;
+  border: 0; border-radius: 7px; background: #ffffff; color: #111; cursor: pointer; opacity: 0; transition: opacity .12s ease;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, .06), 0 2px 6px rgba(0, 0, 0, .12);
+}
+.home-file-more:hover { background: #f5f5f5; }
+.home-file-select { position: absolute; left: 10px; top: calc(100cqw - 30px); z-index: 2; display: grid; place-items: center; width: 20px; height: 20px; cursor: pointer; opacity: 0; transition: opacity .12s ease; }
+.home-file-select input { position: absolute; inset: 0; margin: 0; opacity: 0; cursor: pointer; }
+.home-file-select span { display: grid; place-items: center; width: 16px; height: 16px; border-radius: 4px; background: #ffffff; color: #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, .22), 0 1px 3px rgba(0, 0, 0, .15); pointer-events: none; }
+.home-file-select.is-on span { background: #111; box-shadow: none; }
+.home-file-card-wrap:hover .home-file-more, .home-file-card-wrap:focus-within .home-file-more, .home-file-more[aria-expanded='true'],
+.home-file-card-wrap:hover .home-file-select, .home-file-card-wrap:focus-within .home-file-select, .home-file-select.is-on { opacity: 1; }
+.home-file-card-wrap:has(.home-file-select.is-on) .home-file-preview { box-shadow: 0 0 0 2px #111 !important; }
+.home-file-pinned { position: absolute; top: 10px; left: 10px; z-index: 2; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 6px; background: rgba(255, 255, 255, .92); color: #111; box-shadow: 0 1px 3px rgba(0, 0, 0, .15); pointer-events: none; }
+.is-list-view .home-file-more { top: 50%; transform: translateY(-50%); right: 12px; }
+.is-list-view .home-file-select, .is-list-view .home-file-pinned { display: none; }
+
+/* ── The file menu ── */
+.home-file-context.home-file-menu {
+  width: 232px; padding: 6px; background: #ffffff; border: 1px solid #e6e6e6; border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .14), 0 2px 6px rgba(0, 0, 0, .06); font-family: var(--font);
+}
+.home-file-menu-label { padding: 6px 8px 4px; font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: #8a8a8a; }
+.home-file-context.home-file-menu > button { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 8px; border-radius: 7px; background: transparent; color: #141414; font: inherit; font-size: 13.5px; font-weight: 400; }
+.home-file-context.home-file-menu > button svg { flex: none; color: #555; }
+.home-file-context.home-file-menu > button span { display: flex; align-items: center; gap: 6px; }
+.home-file-context.home-file-menu > button:hover { background: #f3f3f3; }
+.home-file-context.home-file-menu > button.is-danger, .home-file-context.home-file-menu > button.is-danger svg { color: #e5484d; }
+.home-file-context.home-file-menu > button.is-danger:hover { background: #fdecec; }
+.home-file-menu-sep { display: block; height: 1px; margin: 5px 4px; background: #ececec; }
+.home-file-menu-logo { color: #111; }
+[data-theme='dark'] .home-file-context.home-file-menu { background: #2a2a2a; border-color: #3a3a3a; }
+[data-theme='dark'] .home-file-context.home-file-menu > button { color: #f2f2f2; }
+[data-theme='dark'] .home-file-context.home-file-menu > button svg { color: #bbb; }
+[data-theme='dark'] .home-file-context.home-file-menu > button:hover { background: #333; }
+[data-theme='dark'] .home-file-menu-sep { background: #3a3a3a; }
+[data-theme='dark'] .home-file-menu-logo { color: #f2f2f2; }
+
+/* ── Selected files bar ── */
+.home-select-bar { position: fixed; left: 50%; bottom: 24px; z-index: 1200; transform: translateX(-50%); display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 14px; border-radius: 12px; background: #1b1b1b; color: #fff; font-family: var(--font); font-size: 13px; box-shadow: 0 12px 32px rgba(0, 0, 0, .25); }
+.home-select-bar > span { margin-right: 8px; color: rgba(255, 255, 255, .75); }
+.home-select-bar button { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: #fff; font: inherit; cursor: pointer; }
+.home-select-bar button:hover { background: rgba(255, 255, 255, .1); }
+.home-select-bar button.is-danger { color: #ff8b8b; }
+
+/* ── Pinned cards, from the selected design: the white frame grows a tab in the top-left corner with a pin in it. ── */
+.paper-home .home-grid:not(.is-list-view) .home-file-preview::after { box-shadow: inset 0 0 0 4px var(--home-card-frame, #ffffff); }
+.home-pin-notch {
+  --notch: var(--home-card-frame, #ffffff);
+  position: absolute; top: 0; left: 0; z-index: 2; display: grid; place-items: center; width: 36px; height: 32px;
+  border-radius: 12px 0 12px 0; background: var(--notch); color: #3a3a3a; pointer-events: none;
+}
+.home-pin-notch svg { transform: rotate(45deg); }
+.home-pin-notch::before, .home-pin-notch::after { content: ""; position: absolute; width: 12px; height: 12px; background: radial-gradient(circle at 100% 100%, transparent 11.5px, var(--notch) 12px); }
+.home-pin-notch::before { left: 4px; top: 32px; }
+.home-pin-notch::after { left: 36px; top: 4px; }
+[data-theme='dark'] .home-pin-notch { --notch: #1f1f1f; color: #d6d6d6; }
+.is-list-view .home-pin-notch { display: none; }
+.home-file-pinned { display: none; }
+/* Folders: the same "•••" menu on hover; a pinned folder shows a pin where the menu button sits. */
+.dashboard-folder-wrap { position: relative; min-width: 0; }
+.dashboard-folder-wrap > .dashboard-folder-card { width: 100%; height: 100%; box-sizing: border-box; }
+.dashboard-folder-wrap:hover .home-file-more, .dashboard-folder-wrap:focus-within .home-file-more { opacity: 1; }
+.dashboard-folder-wrap .home-pin-notch { left: auto; right: 10px; top: 10px; width: 26px; height: 26px; border-radius: 7px; background: transparent; color: #8a8a8a; }
+.dashboard-folder-wrap .home-pin-notch::before, .dashboard-folder-wrap .home-pin-notch::after { display: none; }
+.dashboard-folder-wrap:hover .home-pin-notch, .dashboard-folder-wrap:focus-within .home-pin-notch { opacity: 0; }
+
+/* ── Rename in place ── */
+.home-file-card.is-renaming, .dashboard-folder-card.is-renaming { cursor: default; }
+.home-rename-input {
+  width: 100%; max-width: 100%; min-width: 0; height: 24px; box-sizing: border-box; margin: 0; padding: 0 6px; border: 0; border-radius: 6px;
+  outline: 0; box-shadow: none; background: transparent; color: #000; font: inherit; font-family: var(--font); font-size: 14px; font-weight: 500; line-height: 21px; text-align: center;
+}
+.is-list-view .home-rename-input, .dashboard-folder-card .home-rename-input { text-align: left; }
+[data-theme='dark'] .home-rename-input { color: #f2f2f2; }
+
+[data-theme='dark'] .paper-home .home-grid:not(.is-list-view) .home-file-preview::after { box-shadow: inset 0 0 0 4px #1f1f1f; }
+/* The Scobe logo on Home: white letters with the wordmark's own thin black outline (.scobe-wordmark), no extra outline here. */
+.home-titlebar-logo, .home-titlebar-logo:hover, [data-theme='dark'] .home-titlebar-logo, [data-theme='dark'] .home-titlebar-logo:hover {
+  color: #ffffff; background: transparent;
+  filter: none;
+}
+/* The text under the Home tip illustrations, one step smaller. */
+.paper-home .home-welcome h2 { font-size: 15px; line-height: 19.5px; }
+.paper-home .home-welcome p { font-size: 12px; line-height: 18px; }
+.paper-home .home-welcome-tip > button { font-size: 13px; line-height: 19.5px; }
+/* The workspace box at the top of the Home rail, from the selected design: a white bordered card with an icon, the name and a round arrow. */
+.dashboard-workspace-box-wrap { position: relative; flex: none; }
+.dashboard-workspace-box { display: flex; align-items: center; gap: 10px; width: 100%; height: 44px; box-sizing: border-box; padding: 0 10px 0 12px; border: 1px solid #e2e2e2; border-radius: 10px; background: #ffffff; color: #111111; font: inherit; font-family: var(--font); font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; transition: border-color .12s ease, box-shadow .12s ease; }
+.dashboard-workspace-box > svg { flex: none; color: #111111; }
+.dashboard-workspace-box > span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-workspace-box > i { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border-radius: 50%; background: #ededed; color: #111111; }
+.dashboard-workspace-box:hover, .dashboard-workspace-box[aria-expanded='true'] { border-color: #d0d0d0; box-shadow: 0 1px 3px rgba(0, 0, 0, .06); }
+.dashboard-workspace-box:focus-visible { outline: 2px solid #304D7A; outline-offset: 2px; }
+.dashboard-workspace-menu { top: calc(100% + 6px); left: 0; right: 0; min-width: 0; }
+[data-theme='dark'] .dashboard-workspace-box { background: #262626; border-color: #3a3a3a; color: #f2f2f2; }
+[data-theme='dark'] .dashboard-workspace-box > svg { color: #f2f2f2; }
+[data-theme='dark'] .dashboard-workspace-box > i { background: #3a3a3a; color: #f2f2f2; }
+/* The name at the bottom of the Home rail, bigger. */
+.paper-home .dashboard-rail-profile .rail-profile { font-size: 14.5px; font-weight: 500; }
+.paper-home .rail-profile .sidebar-profile-avatar { width: 28px; height: 28px; min-width: 28px; font-size: 13px; }
+/* The tips band on Home: a white rounded box at the content width; dark mode keeps a faint lift. */
+.paper-home .home-welcome { background: #ffffff !important; border-radius: 12px; border: 1px solid #e6e6e6; }
+[data-theme='dark'] .paper-home .home-welcome { background: rgba(255, 255, 255, .03) !important; border-color: #333333; }
+/* File cards: no outline around the preview; a soft shadow on hover only. */
+.paper-home .home-grid:not(.is-list-view) .home-file-preview, .app.is-home-view:not([data-theme='dark']) .paper-home .home-grid:not(.is-list-view) .home-file-preview { box-shadow: none; }
+.paper-home .home-grid:not(.is-list-view) .home-file-card:hover .home-file-preview { box-shadow: 0 4px 14px rgba(0, 0, 0, .08); }
+[data-theme='dark'] .paper-home .home-file-card, [data-theme='dark'] .paper-home .home-grid:not(.is-list-view) .home-file-card { box-shadow: none !important; }
+/* Overlapping agent marks in the notice under the band, like stacked avatars. */
+.home-agent-marks { display: inline-flex; flex: none; align-items: center; padding-left: 6px; }
+.home-agent-mark { display: grid; width: 22px; height: 22px; margin-left: -6px; border-radius: 50%; box-shadow: 0 0 0 2px var(--home-notice-ring, #f5f5f5); overflow: hidden; }
+.home-agent-mark svg { display: block; width: 100%; height: 100%; }
+.home-agent-mark:nth-child(1) { z-index: 3; } .home-agent-mark:nth-child(2) { z-index: 2; } .home-agent-mark:nth-child(3) { z-index: 1; }
+.home-notice { --home-notice-ring: #f0f0f0; }
+[data-theme='dark'] .home-notice { --home-notice-ring: #262626; }
+/* The name at the bottom of the Home rail: the same text style as the rail links above it. */
+.paper-home .dashboard-rail-profile .rail-profile .rail-profile-name { font-size: 15px; font-weight: 600; line-height: 20px; letter-spacing: -0.01em; color: #141414; }
+[data-theme='dark'] .paper-home .dashboard-rail-profile .rail-profile .rail-profile-name { color: #f2f2f2; }
+/* A round search button at the right of the Home title bar, lined up with the rail's right padding. */
+.app.is-home-view .home-titlebar-profile { padding-right: 12px; }
+.home-titlebar-search { display: grid; place-items: center; flex: none; width: 28px; height: 28px; margin-left: auto; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #141414; cursor: pointer; -webkit-app-region: no-drag; transition: background-color .12s ease; }
+.home-titlebar-search:hover { background: transparent; color: #000; }
+.home-titlebar-search:focus-visible { outline: 2px solid #304D7A; outline-offset: 2px; }
+[data-theme='dark'] .home-titlebar-search { background: transparent; color: #f2f2f2; }
+[data-theme='dark'] .home-titlebar-search:hover { background: transparent; color: #fff; }
+/* Placeholder covers fill the preview edge to edge (inside the white frame). */
+.paper-home .home-grid:not(.is-list-view) .home-file-preview img.is-cover, .home-file-preview img.is-cover { object-fit: cover; object-position: center; padding: 0; }
+/* A little more room between the logo / search row and the rail below it. */
+.has-file-strip .paper-home .dashboard-rail { padding-top: 14px; }
+.has-file-strip .home-titlebar-profile .file-tab.home-tab.home-titlebar-home { flex: none; width: 34px; min-width: 34px; max-width: 34px; height: 34px; padding: 0; display: grid; place-items: center; background: transparent; color: #141414; -webkit-app-region: no-drag; }
+[data-theme='dark'] .has-file-strip .home-titlebar-profile .file-tab.home-tab.home-titlebar-home { color: #f2f2f2; }
+/* The search button at the top left: a circle with a thin stroke. */
+.home-titlebar-search { width: 30px; height: 30px; border-radius: 50%; box-shadow: inset 0 0 0 1px #dedede; }
+.home-titlebar-search:hover { box-shadow: inset 0 0 0 1px #c8c8c8; }
+[data-theme='dark'] .home-titlebar-search { box-shadow: inset 0 0 0 1px #3a3a3a; }
+[data-theme='dark'] .home-titlebar-search:hover { box-shadow: inset 0 0 0 1px #505050; }
+/* File covers fill the whole preview (inside the white frame), with no grey margin around them. */
+.paper-home .home-grid:not(.is-list-view) .home-file-preview img { width: 100%; height: 100%; object-fit: cover; object-position: center; padding: 0; }
+/* Page title: a touch smaller; a compact copy slides into the toolbar once you scroll past it. */
+.paper-home .home-title h1 { font-size: 21px; line-height: 30px; }
+.home-toolbar-left { display: flex; align-items: center; gap: 12px; overflow: hidden; }
+.home-toolbar-title { display: inline-block; font-family: var(--font); font-size: 17px; font-weight: 700; line-height: 22px; color: #141414; white-space: nowrap; }
+[data-theme='dark'] .home-toolbar-title { color: #f2f2f2; }
+/* The Home icon at the top left of a file: as big as the rail icons below it (the house drawing sits small in its box, so it renders larger). */
+.has-file-strip .file-tab.home-tab:not(.home-titlebar-home) svg { width: 20px; height: 20px; }
+
+/* Folders in the Home rail, from the selected design: a row turns grey on hover and a "•••" fades in at its right. */
+.dashboard-rail-folders-head { display: flex; align-items: center; }
+.dashboard-rail-folders-head > .dashboard-starred-heading { flex: 1; }
+.dashboard-rail-folders-add { display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: #707070; cursor: pointer; }
+.dashboard-rail-folders-add:hover { background: #f1f1f1; color: #141414; }
+.dashboard-rail-folder { position: relative; display: flex; align-items: center; border-radius: 8px; transition: background-color .12s ease; }
+.dashboard-rail-folder > .dashboard-link { flex: 1; min-width: 0; padding-right: 36px; background: transparent !important; }
+.dashboard-rail-folder > .dashboard-link span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-rail-folder:hover, .dashboard-rail-folder.is-menu-open, .dashboard-rail-folder:has(> [aria-current='page']) { background: #efefef; }
+.dashboard-rail-folder-more {
+  position: absolute; right: 4px; top: 50%; display: grid; place-items: center; width: 28px; height: 24px; padding: 0; border: 0; border-radius: 6px;
+  background: transparent; color: #141414; cursor: pointer; opacity: 0; transform: translateY(-50%) scale(.92); transition: opacity .14s ease, transform .14s ease, background-color .12s ease;
+}
+.dashboard-rail-folder:hover .dashboard-rail-folder-more, .dashboard-rail-folder:focus-within .dashboard-rail-folder-more, .dashboard-rail-folder.is-menu-open .dashboard-rail-folder-more { opacity: 1; transform: translateY(-50%) scale(1); }
+.dashboard-rail-folder-more:hover, .dashboard-rail-folder.is-menu-open .dashboard-rail-folder-more { background: #e2e2e2; }
+.dashboard-rail-folder .dashboard-link.is-renaming { display: flex; align-items: center; gap: 8px; }
+.dashboard-rail-folder .home-rename-input { text-align: left; font-size: 14px; }
+[data-theme='dark'] .dashboard-rail-folder:hover, [data-theme='dark'] .dashboard-rail-folder.is-menu-open, [data-theme='dark'] .dashboard-rail-folder:has(> [aria-current='page']) { background: #2c2c2c; }
+[data-theme='dark'] .dashboard-rail-folder-more { color: #f2f2f2; }
+[data-theme='dark'] .dashboard-rail-folder-more:hover, [data-theme='dark'] .dashboard-rail-folder.is-menu-open .dashboard-rail-folder-more { background: #3a3a3a; }
+[data-theme='dark'] .dashboard-rail-folders-add:hover { background: #2c2c2c; color: #f2f2f2; }
+/* File and folder menus open with a quick fade and scale, like Scobe's other popups. */
+@keyframes home-menu-in { from { opacity: 0; transform: scale(.97) translateY(4px); } to { opacity: 1; transform: none; } }
+.home-file-context.home-file-menu { animation: home-menu-in .14s cubic-bezier(.22, 1, .36, 1); transform-origin: bottom left; }
+@media (prefers-reduced-motion: reduce) { .home-file-context.home-file-menu { animation: none; } .dashboard-rail-folder-more { transition: none; } }
+/* Folder rows, matched to the recording: the row fills the rail width and greys on hover; the "•••" is a slightly darker block
+   flush against the row's right edge (full height, right corners rounded) that fades in, its dots going from light grey to dark. */
+.dashboard-rail-folders .dashboard-rail-folder { width: 100%; box-sizing: border-box; overflow: hidden; border-radius: 8px; }
+.dashboard-rail-folder:hover, .dashboard-rail-folder.is-menu-open, .dashboard-rail-folder:has(> [aria-current='page']) { background: #f3f3f3; }
+.dashboard-rail-folder > .dashboard-link { padding-right: 44px; }
+.dashboard-rail-folder > .dashboard-link svg { color: #8a8a8a; transition: color .15s ease; }
+.dashboard-rail-folder:hover > .dashboard-link svg, .dashboard-rail-folder.is-menu-open > .dashboard-link svg { color: #141414; }
+.dashboard-rail-folder-more { right: 0; top: 0; width: 40px; height: 100%; border-radius: 0 8px 8px 0; transform: none; color: #b5b5b5; background: transparent;
+  transition: opacity .18s ease, color .22s ease, background-color .18s ease; }
+.dashboard-rail-folder:hover .dashboard-rail-folder-more, .dashboard-rail-folder:focus-within .dashboard-rail-folder-more, .dashboard-rail-folder.is-menu-open .dashboard-rail-folder-more { opacity: 1; transform: none; color: #3a3a3a; background: #e9e9e9; }
+.dashboard-rail-folder-more:hover, .dashboard-rail-folder.is-menu-open .dashboard-rail-folder-more { background: #e2e2e2 !important; color: #141414 !important; }
+[data-theme='dark'] .dashboard-rail-folder:hover, [data-theme='dark'] .dashboard-rail-folder.is-menu-open { background: #2a2a2a; }
+[data-theme='dark'] .dashboard-rail-folder:hover .dashboard-rail-folder-more, [data-theme='dark'] .dashboard-rail-folder.is-menu-open .dashboard-rail-folder-more { background: #333; color: #e6e6e6; }
+[data-theme='dark'] .dashboard-rail-folder:hover > .dashboard-link svg { color: #f2f2f2; }
+/* The folder menu from the rail appears right away, like the recording (no scale-in). */
+.home-file-context.home-file-menu[aria-label='Folder options'] { animation: home-menu-fade .1s ease; }
+@keyframes home-menu-fade { from { opacity: 0; } to { opacity: 1; } }
+/* Home: the logo and search sit a little lower in the title bar. */
+.app.is-home-view .home-titlebar-profile > * { position: relative; top: 6px; }
+/* The search circle: a black stroke (light in dark mode). */
+.home-titlebar-search, .home-titlebar-search:hover { box-shadow: inset 0 0 0 1px #000000; }
+[data-theme='dark'] .home-titlebar-search, [data-theme='dark'] .home-titlebar-search:hover { box-shadow: inset 0 0 0 1px #f2f2f2; }
+/* The left file-name row sits at the same height as the profile row in the right sidebar. */
+.app.has-file-strip .leftbar-panel .leftbar-filehead { padding-top: 10px; }
+/* The Design system / Variables switch starts level with Copy link in the right sidebar, in both views. */
+.app.has-file-strip .leftbar-panel .ds2-panel:not(.is-chat) { padding-top: 7px; }
+.app.has-file-strip .leftbar-panel .tokens-body:has(.variables-navigation) { padding-top: 7px; }
+/* Home: a thinner account row at the bottom of the rail (46px tall, the width of the rail inside a file), and the rail's
+   larger text (links and the account name) one step smaller. */
+.paper-home .dashboard-rail-profile .rail-profile { height: 46px; min-height: 46px; padding-block: 0; }
+.paper-home .rail-profile .sidebar-profile-avatar { width: 24px; height: 24px; min-width: 24px; font-size: 11px; }
+.paper-home .dashboard-rail .dashboard-link:not(.dashboard-starred-heading) { font-size: 15px; line-height: 20px; }
+.paper-home .dashboard-rail-profile .rail-profile .rail-profile-name { font-size: 15px; line-height: 20px; }
+/* The line under the file name runs all the way to the canvas edge (through the 8px gap after the panel). */
+.app.has-file-strip .leftbar-panel-inner { overflow: visible; clip-path: inset(0 -8px 0 0); }
+.app.has-file-strip .leftbar-filehead::after { right: -8px; }
+/* The left sidebar scrolls without reserving a scrollbar strip, so its right margin matches its left. */
+.app.has-file-strip .leftbar-panel * { scrollbar-width: none !important; }
+.app.has-file-strip .leftbar-panel *::-webkit-scrollbar { display: none; }
+/* Pointer + settings cluster on the canvas: the same 16px gap below the top ruler as from the right edge (the capsule reaches 8px above the element). */
+.app.has-file-strip .workspace .canvas > .quick-edits-voice { top: calc(var(--canvas-ruler-inset, 0px) + 24px); }
+/* File tabs at the top, a touch smaller. */
+.has-file-strip .file-tabs-list .file-tab { height: 28px; padding: 0 10px; gap: 6px; font-size: 12px; border-radius: 14px; }
+.has-file-strip .file-tabs-list .file-tab svg { width: 13px; height: 13px; }
+.has-file-strip .file-tabs-list { padding-inline-start: 10px; }
+/* Snapshot menu on a live page's toolbar: whole page or one element. */
+.frame-action-snapshot-wrap { position: relative; display: flex; }
+.frame-action-snapshot-menu { left: auto; right: 0; min-width: 210px; }
+
+/* ── Home welcome band, canvas style: grid paper, a welcome on the left, and a little scene on the right —
+      outlined lettering behind selected frames that hold the pixel illustrations, with teammates' cursors. ── */
+.paper-home .home-welcome.hw-band {
+  position: relative; display: grid; grid-template-columns: 240px minmax(0, 1fr); align-items: center; gap: 24px;
+  height: 260px; padding: 0 28px 0 36px; border-radius: 14px; border: 1px solid #e6e6e6;
+  background-color: #fafafa !important;
+  background-image: linear-gradient(rgba(0,0,0,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(0,0,0,.05) 1px, transparent 1px) !important;
+  background-size: 16px 16px !important; background-position: -1px -1px !important;
+}
+.hw-intro { display: flex; flex-direction: column; align-items: flex-start; }
+.paper-home .hw-intro h2 { margin: 0; font-size: 30px; font-weight: 500; line-height: 1.05; letter-spacing: -0.02em; color: #141414; }
+.paper-home .hw-intro p { margin: 12px 0 0; max-width: 210px; font-size: 13px; line-height: 18px; color: rgba(0,0,0,.55); }
+.hw-start { margin-top: 18px; height: 36px; padding: 0 18px; border: 0; border-radius: 8px; background: #141414; color: #fff; font: 600 14px var(--font); cursor: pointer; transition: background-color .15s ease, transform .15s ease; }
+.hw-start:hover { background: #2c2c2c; }
+.hw-start:active { transform: translateY(1px); }
+.hw-scene { position: relative; height: 100%; min-width: 0; }
+.hw-outline { position: absolute; left: 25%; top: 16%; z-index: 1; font: 300 clamp(44px, 6vw, 72px)/0.95 var(--font); letter-spacing: -0.03em; color: transparent; -webkit-text-stroke: 1px #b5b5b5; white-space: nowrap; pointer-events: none; user-select: none; }
+.hw-outline span { display: inline-block; margin-left: 1.2em; }
+.hw-frame { position: absolute; z-index: 2; display: grid; place-items: center; padding: 0; border: 1px solid #8fa4c6; background: #fff; cursor: pointer;
+  background-image: radial-gradient(rgba(0,0,0,.16) 1px, transparent 1.2px); background-size: 6px 6px; transition: border-color .15s ease, box-shadow .15s ease; }
+.hw-frame:hover { border-color: #304D7A; box-shadow: 0 0 0 1px #304D7A; }
+.hw-frame:focus-visible { outline: 2px solid #304D7A; outline-offset: 3px; }
+.hw-frame-1 { left: 2%; top: 30%; width: 25%; height: 52%; }
+.hw-frame-2 { right: 9%; top: 9%; width: 25%; height: 52%; z-index: 0; }
+.hw-frame-3 { right: 1%; bottom: 4%; width: 13%; height: 27%; }
+.hw-art { display: grid; place-items: center; transition: transform .25s cubic-bezier(.22,1,.36,1); }
+.hw-frame:hover .hw-art { transform: scale(1.06); }
+.hw-frame-name { position: absolute; left: 0; top: -18px; font: 500 11px var(--font); color: #8a8a8a; white-space: nowrap; }
+.hw-frame:hover .hw-frame-name { color: #304D7A; }
+.hw-measure { position: absolute; right: 0; top: -9px; width: 34%; height: 3px; background-image: radial-gradient(#5b7bb0 1px, transparent 1.3px); background-size: 4px 3px; opacity: .8; }
+.hw-h { position: absolute; width: 6px; height: 6px; background: #fff; border: 1px solid #8fa4c6; border-radius: 1px; }
+.hw-h1 { left: -4px; top: -4px; } .hw-h2 { right: -4px; top: -4px; } .hw-h3 { left: -4px; bottom: -4px; } .hw-h4 { right: -4px; bottom: -4px; }
+.hw-cursor { position: absolute; z-index: 3; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 4px; font: 600 10.5px var(--font); color: #fff; white-space: nowrap; pointer-events: none; }
+.hw-cursor i { position: absolute; left: -7px; top: -6px; width: 6px; height: 6px; border-radius: 50%; background: inherit; }
+.hw-cursor.is-maroon { background: #9B2C4A; } .hw-cursor.is-navy { background: #304D7A; } .hw-cursor.is-teal { background: #64B4A3; } .hw-cursor.is-yellow { background: #FFD23F; color: #141414; }
+.hw-cursor-designer { left: 22%; top: 12%; }
+.hw-cursor-agent { left: 1%; top: 72%; }
+.hw-cursor-builder { right: 2%; top: 30%; }
+.hw-cursor-dev { right: 17%; top: 80%; }
+.paper-home .home-welcome.hw-band .home-welcome-close { position: absolute; top: 12px; right: 12px; z-index: 4; }
+@media (max-width: 900px) {
+  .paper-home .home-welcome.hw-band { grid-template-columns: 1fr; height: auto; padding: 28px 24px; }
+  .hw-scene { height: 220px; }
+}
+[data-theme='dark'] .paper-home .home-welcome.hw-band { background-color: #1f1f1f !important; border-color: #333 !important; background-image: linear-gradient(rgba(255,255,255,.05) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.05) 1px, transparent 1px) !important; }
+[data-theme='dark'] .paper-home .hw-intro h2 { color: #f2f2f2; }
+[data-theme='dark'] .paper-home .hw-intro p { color: rgba(255,255,255,.55); }
+[data-theme='dark'] .hw-start { background: #f2f2f2; color: #141414; }
+[data-theme='dark'] .hw-frame { background-color: #2a2a2a; background-image: radial-gradient(rgba(255,255,255,.14) 1px, transparent 1.2px); }
+[data-theme='dark'] .hw-outline { -webkit-text-stroke-color: #555; }
+/* Welcome band, round two: one smaller grid shared by the band and its frames (fixed so the lines line up),
+   a bigger welcome, and real arrow cursors on the teammates' tags. */
+.paper-home .home-welcome.hw-band, .hw-frame {
+  background-color: #fafafa !important;
+  background-image: linear-gradient(rgba(0,0,0,.055) 1px, transparent 1px), linear-gradient(90deg, rgba(0,0,0,.055) 1px, transparent 1px) !important;
+  background-size: 10px 10px !important; background-attachment: fixed !important; background-position: 0 0 !important;
+}
+[data-theme='dark'] .paper-home .home-welcome.hw-band, [data-theme='dark'] .hw-frame {
+  background-color: #1f1f1f !important;
+  background-image: linear-gradient(rgba(255,255,255,.055) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.055) 1px, transparent 1px) !important;
+}
+.hw-cursor { margin-left: 10px; }
+.hw-cursor .hw-pointer { position: absolute; left: -15px; top: -14px; width: 15px; height: 17px; fill: currentColor; stroke: #fff; stroke-width: 1.2; stroke-linejoin: round; overflow: visible; }
+.hw-cursor.is-navy .hw-pointer { fill: #304D7A; } .hw-cursor.is-maroon .hw-pointer { fill: #9B2C4A; } .hw-cursor.is-teal .hw-pointer { fill: #64B4A3; } .hw-cursor.is-yellow .hw-pointer { fill: #FFD23F; stroke: #141414; stroke-width: .8; }
+/* The outlined lettering on the grid: big and bold, still just an outline. */
+.hw-outline { left: 22%; top: 10%; font-size: clamp(64px, 8.4vw, 104px); font-weight: 800; line-height: .92; letter-spacing: -0.035em; -webkit-text-stroke: 1.3px #b3b3b3; }
+.hw-outline span { margin-left: .9em; }
+.hw-frame-2 { z-index: 2; }
+.paper-home .hw-intro h2 { font-weight: 700; letter-spacing: -0.03em; }
+
+/* No line under the sticky Home toolbar when it compacts on scroll: it blends into the top of the window. */
+.paper-home .has-compact-header .home-head, .paper-home .has-compact-header .home-head.home-toolbar { border-bottom-color: transparent !important; }
+/* Dark mode: the compacted toolbar takes the same colour as the tab strip and sidebar, so the top reads as one band. */
+.app.is-home-view[data-theme='dark'] .paper-home .has-compact-header .home-head.home-toolbar,
+[data-theme='dark'] .paper-home .has-compact-header .home-head.home-toolbar { background: var(--sidebar, #2a2a2a) !important; }
+/* Selected rail icon and tab use the theme's text colour (was a fixed near-black, so they stayed dark in dark mode). */
+.has-file-strip :is(.file-tab.active, .rail-item.active),
+.has-file-strip :is(.file-tab.active, .rail-item.active):hover { color: var(--text); }
+.has-file-strip .rail-item.active .rail-icon { color: var(--text); }
+/* Dark mode: selected page and the active mode-switch icon use the light accent tone (navy text was unreadable on dark). */
+[data-theme='dark'] .pages-layers > .tree-list > .page-row.is-active { color: var(--blue-text) !important; }
+[data-theme='dark'] .canvas-toolbar-switch:not(.is-dev) { --mode-switch-on: var(--blue-text); }
+/* Account photo: every avatar spot crops it to its circle. */
+:is(.sidebar-profile-avatar, .home-file-owner, .workspace-search-author, .new-tab-row-avatar) { overflow: hidden; }
+.new-tab-row-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; }
+/* Profile row at the bottom of the Home sidebar: the row itself stays still on hover; only the ⋯ icon reacts. */
+.app .rail-profile:hover, .app .rail-profile[aria-expanded='true'],
+[data-theme='dark'] .rail-profile:hover, [data-theme='dark'] .rail-profile[aria-expanded='true'],
+.app.is-home-view:not([data-theme='dark']) .rail-profile:hover, .app.is-home-view:not([data-theme='dark']) .rail-profile[aria-expanded='true'] { background: transparent !important; }
+.rail-profile-more { box-sizing: content-box; padding: 4px; margin: -4px; border-radius: 6px; transition: background-color .15s ease; }
+.rail-profile:hover .rail-profile-more, .rail-profile[aria-expanded='true'] .rail-profile-more, .rail-profile:focus-visible .rail-profile-more { background: color-mix(in srgb, var(--text) 12%, transparent); }
+/* New tab: Create file / Browse all files turn light on hover, so their text, icon and shortcut go dark. */
+.new-tab-btn:not(.is-primary):hover, .new-file-workspace .new-tab-btn:not(.is-primary):hover { color: #1a1a1a !important; }
+.new-tab-btn:not(.is-primary):hover svg { color: #1a1a1a; stroke: currentColor; }
+.new-tab-btn:not(.is-primary):hover .new-tab-shortcut { color: rgba(0, 0, 0, 0.5) !important; }
+/* Account popup from the sidebar profile row: opens to the right of the sidebar, white, no outline. */
+.sidebar-profile-popup.is-rail { border: 0 !important; transform-origin: bottom left; }
+:root:not([data-theme='dark']) .sidebar-profile-popup.is-rail { background: #ffffff !important; }
+/* GitHub's favicon is black on transparent: show it white in dark mode (codebase picker, MCP tools, Connect your agent). */
+[data-theme='dark'] img[data-provider='github'],
+[data-theme='dark'] img[src*='github.com/favicon'],
+[data-theme='dark'] img[src*='githubassets.com/favicons'],
+[data-theme='dark'] img[src*='domain=github.com'] { filter: invert(1) brightness(1.15); }
+/* Scobe wordmark: white letters with a black outline, in every theme and mode. */
+.scobe-wordmark { --logo-stroke: #000000; color: #ffffff !important;
+  filter: drop-shadow(.5px 0 0 var(--logo-stroke)) drop-shadow(-.5px 0 0 var(--logo-stroke)) drop-shadow(0 .5px 0 var(--logo-stroke)) drop-shadow(0 -.5px 0 var(--logo-stroke)); }
+.scobe-wordmark-fill { background-color: #ffffff; }
+/* Wordmark wrapper: anchors its letters without overriding where a placement class (e.g. the titlebar logo) puts it. */
+:where(.scobe-wordmark) { position: relative; }
+/* Tab size preference: the file tabs along the top (Medium is the default above). */
+html[data-tab-size='small'] .has-file-strip .file-tabs-list .file-tab { height: 24px; padding: 0 8px; gap: 5px; font-size: 11px; border-radius: 12px; }
+html[data-tab-size='small'] .has-file-strip .file-tabs-list .file-tab svg { width: 12px; height: 12px; }
+html[data-tab-size='large'] .has-file-strip .file-tabs-list .file-tab { height: 34px; padding: 0 14px; gap: 8px; font-size: 13.5px; border-radius: 17px; }
+html[data-tab-size='large'] .has-file-strip .file-tabs-list .file-tab svg { width: 15px; height: 15px; }
+/* File / folder menu: never taller than the window (scrolls in very short windows). */
+.home-file-context.home-file-menu { max-height: calc(100vh - 16px); overflow-y: auto; }
+/* The multi-select bar on Home follows the theme: light grey in light mode, dark in dark mode. */
+:root:not([data-theme='dark']) .home-select-bar { background: #ececec; color: #1b1b1b; box-shadow: 0 8px 24px rgba(0, 0, 0, .12), inset 0 0 0 1px rgba(0, 0, 0, .06); }
+:root:not([data-theme='dark']) .home-select-bar > span { color: rgba(0, 0, 0, .6); }
+:root:not([data-theme='dark']) .home-select-bar button { color: #1b1b1b; }
+:root:not([data-theme='dark']) .home-select-bar button:hover { background: rgba(0, 0, 0, .07); }
+:root:not([data-theme='dark']) .home-select-bar button.is-danger { color: #d33a3a; }
+/* Home toolbar search: a thin stroke around it, and centred on the same line as the view / sort / filter buttons
+   (its old 16px bottom margin pushed it above them). */
+.paper-home .home-toolbar .home-search, .paper-home .home-tools .home-search { margin: 0; align-self: center; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14); }
+[data-theme='dark'] .paper-home .home-toolbar .home-search, [data-theme='dark'] .paper-home .home-tools .home-search { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+.paper-home .home-toolbar .home-search:focus-within, .paper-home .home-tools .home-search:focus-within { box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .3), 0 0 0 2px #1e2b5e33; }
+[data-theme='dark'] .paper-home .home-toolbar .home-search:focus-within, [data-theme='dark'] .paper-home .home-tools .home-search:focus-within { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .35); }
+/* Home's search button (opens the workspace search): a lighter fill on hover. */
+.home-titlebar-search:hover { background: rgba(0, 0, 0, .06); }
+[data-theme='dark'] .home-titlebar-search:hover { background: rgba(255, 255, 255, .12); }
+/* The Pages right-click menu: Scobe's grey popup in light mode and dark grey in dark mode (not the white Home menu). */
+.home-file-context.home-file-menu.page-context-menu { width: 220px; background: var(--home-menu-bg); border-color: rgba(0, 0, 0, .06); }
+.home-file-context.home-file-menu.page-context-menu > button { height: 30px; color: #1b1b1b; }
+.home-file-context.home-file-menu.page-context-menu > button:hover:not(:disabled) { background: var(--home-menu-hover); }
+.home-file-context.home-file-menu.page-context-menu > button.is-danger:hover:not(:disabled) { background: var(--home-menu-hover); }
+.home-file-context.home-file-menu.page-context-menu > button:disabled { opacity: .4; cursor: default; }
+.page-context-menu .home-file-menu-sep { background: rgba(0, 0, 0, .1); }
+[data-theme='dark'] .home-file-context.home-file-menu.page-context-menu { background: var(--home-menu-bg); border-color: #484848; }
+[data-theme='dark'] .home-file-context.home-file-menu.page-context-menu > button { color: #f2f2f2; }
+[data-theme='dark'] .page-context-menu .home-file-menu-sep { background: rgba(255, 255, 255, .1); }
+/* Pages picked with Ctrl/Shift-click for the menu */
+.tree-row.page-row.is-picked { background: rgba(48, 77, 122, .14); }
+[data-theme='dark'] .tree-row.page-row.is-picked { background: rgba(120, 150, 220, .2); }
+/* Profile row at the bottom of Home's rail: just a label; only the ••• button reacts (hover, press, open). */
+.rail-profile.is-static { cursor: default; user-select: none; }
+.rail-profile.is-static:hover .rail-profile-more { background: transparent; }
+.rail-profile-more-btn { display: grid; place-items: center; flex: none; margin-left: auto; padding: 0; border: 0; background: transparent; color: inherit; cursor: pointer; border-radius: 6px; }
+.rail-profile-more-btn:hover .rail-profile-more, .rail-profile-more-btn[aria-expanded='true'] .rail-profile-more, .rail-profile-more-btn:focus-visible .rail-profile-more { background: color-mix(in srgb, var(--text) 10%, transparent); }
+.rail-profile-more-btn:focus-visible { outline: 2px solid #304D7A; outline-offset: 2px; }
+/* the name, a size smaller */
+.paper-home .dashboard-rail-profile .rail-profile .rail-profile-name { font-size: 13px; line-height: 18px; }
+/* Scobe wordmark: a touch thicker outline */
+.scobe-wordmark { filter: drop-shadow(.75px 0 0 var(--logo-stroke)) drop-shadow(-.75px 0 0 var(--logo-stroke)) drop-shadow(0 .75px 0 var(--logo-stroke)) drop-shadow(0 -.75px 0 var(--logo-stroke)); }
+/* Folder back link ("← hello"): a real thin grey button */
+.paper-home .dashboard-breadcrumb { display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 12px 0 9px; border: 1px solid #dcdcdc; border-radius: 8px; background: #f0f0f0; color: #3a3a3a; font-size: 13px; transition: background-color .15s, border-color .15s; }
+.paper-home .dashboard-breadcrumb:hover { background: #e6e6e6; border-color: #cfcfcf; }
+[data-theme='dark'] .paper-home .dashboard-breadcrumb { background: #2a2a2a; border-color: #3a3a3a; color: #e6e6e6; }
+[data-theme='dark'] .paper-home .dashboard-breadcrumb:hover { background: #333; border-color: #474747; }
+/* Workspace box: the arrow turns to point down while its menu is open; the account picture in place of the icon */
+.dashboard-workspace-box > i svg { transition: transform .2s cubic-bezier(.22, 1, .36, 1); }
+.dashboard-workspace-box > i.is-open svg { transform: rotate(90deg); }
+.dashboard-workspace-avatar { flex: none; width: 22px; height: 22px; border-radius: 50%; object-fit: cover; }
+/* Folder back button: no stroke, fully rounded; a proper arrow slides in on hover */
+.paper-home .dashboard-breadcrumb { border: 0; border-radius: 999px; height: 28px; padding: 0 12px; gap: 0; overflow: hidden; }
+.paper-home .dashboard-breadcrumb-arrow { flex: none; width: 0; margin-right: 0; opacity: 0; transform: translateX(4px); transition: width .18s cubic-bezier(.22, 1, .36, 1), margin-right .18s cubic-bezier(.22, 1, .36, 1), opacity .15s, transform .18s cubic-bezier(.22, 1, .36, 1); }
+.paper-home .dashboard-breadcrumb:is(:hover, :focus-visible) .dashboard-breadcrumb-arrow { width: 14px; margin-right: 6px; opacity: 1; transform: none; }
+.paper-home .dashboard-breadcrumb:hover, [data-theme='dark'] .paper-home .dashboard-breadcrumb:hover { border-color: transparent; }
+@media (prefers-reduced-motion: reduce) { .paper-home .dashboard-breadcrumb-arrow { transition: none; } }
+/* Connect your agent: a bar-only scrollbar (no arrow buttons). Chromium ignores the ::-webkit-scrollbar rules (which
+   hide the arrows) while the standard scrollbar-width / scrollbar-color are set, so reset those here. */
+.ca-connect-modal, .ca-connect-modal * { scrollbar-width: auto; scrollbar-color: auto; }
+.ca-connect-modal ::-webkit-scrollbar { width: 8px; height: 8px; }
+.ca-connect-modal ::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+.ca-connect-modal ::-webkit-scrollbar-track { background: transparent; }
+.ca-connect-modal ::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, .22); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+[data-theme='dark'] .ca-connect-modal ::-webkit-scrollbar-thumb { background-color: rgba(255, 255, 255, .22); }
+
+/* Line the top bar up with the native window buttons (a 39px overlay: the close X is centred at 19.5px and ends at 24.5px).
+   Everything in the bar is centred on the X, and the canvas card rises so its top edge meets the X's bottom edge.
+   The side panels keep starting below the bar. This only applies while both side panels are open. */
+.app.has-file-strip .file-tabs { box-sizing: border-box; padding-bottom: 9px; }
+.app.has-file-strip .file-tabs > .home-tab, .app.has-file-strip .file-tabs-list { height: 39px; }
+.app.has-file-strip .titlebar-history-logo { top: 13.5px; }
+.app.has-file-strip .workspace-page { margin-top: -23.5px; -webkit-app-region: no-drag; }
+/* The bar stays above the page (z-index 500) but goes see-through, with the window painted the bar colour behind it,
+   so the raised canvas shows through and keeps its normal layer (below the toolbar and pop-ups). Only the bar items take clicks. */
+.app.has-file-strip:not(.is-home-view) { background: var(--file-chrome); }
+.app.has-file-strip:not(.is-home-view) .file-tabs { background: transparent; pointer-events: none; }
+.app.has-file-strip:not(.is-home-view) .file-tabs > *,
+.app.has-file-strip:not(.is-home-view) .file-tabs-list > * { pointer-events: auto; }
+.app.has-file-strip:not(.is-home-view) .file-tabs > .file-tabs-list { pointer-events: none; }
+/* With either side panel closed the canvas runs under the tabs or the logo, so it rises only to just below the tabs:
+   the tabs (and the + button) end at 34.5px, and the canvas starts 4px under them, at 38.5px. */
+.app.has-file-strip .workspace:has(.leftbar.is-panel-collapsed) .workspace-page,
+.app.has-file-strip .workspace:has(.rightbar.is-collapsed) .workspace-page { margin-top: -9.5px; }
+/* Home: the logo block keeps its full-height white background, and its logo and search button sit on the same 19.5px line. */
+.app.is-home-view .home-titlebar-profile { height: 48px; margin-bottom: -9px; }
+.app.is-home-view .home-titlebar-profile > * { top: -4.5px; }

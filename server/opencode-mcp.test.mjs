@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { buildSync } from 'esbuild';
+import { parse } from 'jsonc-parser';
+const require=createRequire(import.meta.url);
+const source=buildSync({entryPoints:[fileURLToPath(new URL('../src/main/opencodeMcp.ts',import.meta.url))],bundle:true,write:false,platform:'node',format:'cjs',packages:'external'}).outputFiles[0].text;
+const module={exports:{}};new Function('require','module','exports',source)(require,module,module.exports);
+const edit=module.exports.editOpencodeMcpConfig,url='http://127.0.0.1:29980/mcp';
+test('OpenCode setup preserves comments, model settings, and other MCP servers',()=>{const before='{// My OpenCode settings\n"model":"provider/model","mcp":{"other":{"type":"remote","url":"https://example.com/mcp"},},}';const after=edit(before,url),doc=parse(after);assert.match(after,/My OpenCode settings/);assert.equal(doc.model,'provider/model');assert.equal(doc.mcp.other.url,'https://example.com/mcp');assert.deepEqual(doc.mcp.scobe,{type:'remote',url,enabled:true,oauth:false});assert.equal(edit(after,url),after);});
+test('OpenCode setup rejects malformed documents instead of overwriting them',()=>{for(const text of ['{broken','null','false','[]','{"mcp":[]}'])assert.throws(()=>edit(text,url),/invalid/);});
+test('OpenCode disconnect removes only the Scobe local entry',()=>{const before=edit('{"mcp":{"other":{"type":"local","command":["my-server"]}}}',url),after=parse(edit(before,url,true));assert.equal(after.mcp.scobe,undefined);assert.deepEqual(after.mcp.other.command,['my-server']);const custom='{"mcp":{"scobe":{"type":"remote","url":"https://custom.example/mcp"}}}';assert.equal(edit(custom,url,true),custom);});
+test('OpenCode setup enables a previously disabled Scobe entry',()=>{const after=parse(edit('{"mcp":{"scobe":{"type":"remote","url":"http://127.0.0.1:29980/mcp","enabled":false}}}',url));assert.equal(after.mcp.scobe.enabled,true);});
+test('OpenCode setup supports a new global configuration',()=>{const after=parse(edit('',url));assert.equal(after.mcp.scobe.url,url);assert.equal(after.mcp.scobe.type,'remote');});

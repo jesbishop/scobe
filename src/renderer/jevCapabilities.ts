@@ -1,3 +1,5 @@
+import { isCanvasConversation } from '../shared/chatBuildPolicy'
+import { normalizeEffectSpeech } from '../shared/effectSpeech'
 import type { AutoLayout, ConstraintH, ConstraintV, DesignNode, LayoutSizing } from '../shared/types'
 import type { JevChoiceQuestion, JevQuestions } from '../shared/jev'
 import { BLEND_MODES } from '../shared/blendModes'
@@ -18,6 +20,7 @@ import { allGoogleFonts, ensureGoogleFontLoaded, SYSTEM_FONTS } from './googleFo
 import { remeasureText } from './textLayout'
 import { extractColor, NAMED_COLORS } from './jevEngine'
 import { COMMAND_AREA_DESCRIPTIONS, COMMANDS, type CommandArea } from './jevCommands'
+import { shadowQuickEdits } from '../shared/shadowQuickEdits'
 
 /**
  * Every inspector property chat can change. Jev picks a capability by its description;
@@ -75,14 +78,14 @@ export type Capability = {
 export type PropertyEdit = { id: string; value?: unknown; request?: string }
 
 /** The previous property edit, so "thicker", "more" or "again" can continue it. */
-export type LastEdit = { properties: string[]; request: string }
+export type LastEdit = { properties: string[]; request: string; targetId?: string | null }
 
 // ---- node predicates ----
 
 const isText = (n: DesignNode) => n.type === 'text'
 const isFrame = (n: DesignNode) => n.type === 'frame' || n.type === 'section'
 const isComment = (n: DesignNode) => n.type === 'comment'
-const hasBox = (n: DesignNode) => !isComment(n) && n.type !== 'line' && n.type !== 'arrow'
+const hasBox = (n: DesignNode) => !isComment(n)
 const canFill = (n: DesignNode) => !isComment(n) && n.type !== 'line' && n.type !== 'arrow'
 const canStroke = (n: DesignNode) => !isComment(n)
 /** Lines, arrows and open paths: the stroke is the line itself, so it has ends but no inside/outside. */
@@ -108,7 +111,7 @@ const inFlex = (n: DesignNode, nodes: DesignNode[]) => {
   return Boolean(parent && isAutoLayout(parent))
 }
 const hasRoundableCorners = (n: DesignNode) =>
-  ['frame', 'section', 'rect', 'image', 'widget'].includes(n.type)
+  ['frame', 'section', 'rect', 'image', 'widget', 'polygon', 'star'].includes(n.type)
 /** Layers that render a shader as their fill; text and images take it as an overlay effect instead. */
 const SHADER_FILL_TYPES = ['frame', 'section', 'rect', 'ellipse', 'polygon', 'star']
 const canTakeShader = (n: DesignNode) => SHADER_FILL_TYPES.includes(n.type) || n.type === 'text' || n.type === 'image'
@@ -117,7 +120,7 @@ const hasShader = (n: DesignNode) =>
 
 // ---- value readers ----
 
-const NUMBER = /(?<![\w.#])(-?\d+(?:\.\d+)?)\s*(px|pixels?|%|percent|deg|degrees?|°)?(?![\w])/gi
+const NUMBER = /(?<![\w.#])(-?(?:\d+(?:\.\d+)?|\.\d+))\s*(px|pixels?|%|percent|deg|degrees?|°)?(?![\w])/gi
 const UP = /\b(bigger|larger|more|increase|raise|higher|thicker|heavier|wider|taller|longer|bump|grow|stronger|darker|looser|further)\b/i
 const DOWN = /\b(smaller|less|decrease|reduce|lower|thinner|narrower|shorter|tighter|shrink|fainter|subtler|weaker|skinnier|slimmer)\b/i
 /** "to 24" / "= 24" names the final value even when "increase" is also said. */
@@ -179,19 +182,37 @@ function sizeFactor(request: string, down: boolean): number {
 }
 
 function resolveNumber(cap: Capability, request: string, node: DesignNode): Resolved {
+  if (cap.id.startsWith('shadow_')) {
+    const type = /\binner\b/i.test(request) ? 'INNER_SHADOW' : 'DROP_SHADOW'
+    node = { ...node, effects: getNodeEffects(node).filter(effect => effect.type === type) }
+  }
   // Rotation reads its own amount and direction ("rotate it" alone means a quarter turn).
   if (cap.id === 'rotation') return { ok: true, value: rotationFor(node, request) }
   if (cap.id === 'shader_speed') return { ok: true, value: shaderSpeedFor(Number(cap.read(node)) || 1, request) }
   if (cap.id === 'scale') return { ok: true, value: sizeFactor(request, /\b(smaller|shrink|scale (it |this )?down|half)\b/i.test(request)) }
+  if (cap.id === 'opacity' && !/\d/.test(request)) {
+    if (/\b(?:fully|completely)\s+transparent\b/i.test(request)) return {ok:true,value:0}
+    if (/\b(?:fully|completely)?\s*opaque\b/i.test(request) && !/\b(?:more|less)\b/i.test(request)) return {ok:true,value:1}
+  }
   const param = cap.param as Extract<Param, { kind: 'number' }>
   const t = request.toLowerCase()
   if (param.allowAuto && /\bauto\b/.test(t)) return { ok: true, value: 'auto' }
   const current = Number(cap.read(node))
   const base = Number.isFinite(current) ? current : 0
-  const hit = numberFor(request, cap.keywords)
+  const hit = numberFor(request, cap.id === 'corner_radius' && /\b(?:corner|border)[\s-]?radius\b/i.test(request) ? /\b(?:corner|border)[\s-]?radius\b/i : cap.keywords)
   const unit = unitOf(hit)
   const fraction = param.unit === '%' && cap.id !== 'letter_spacing'
   const toStored = (raw: number) => (fraction ? (raw > 1 || unit === '%' ? raw / 100 : raw) : raw)
+  if (cap.id === 'shape_count') {
+    const wordNumbers:Record<string,number>={one:1,two:2,three:3,four:4,five:5,six:6,seven:7,eight:8,nine:9,ten:10,eleven:11,twelve:12}
+    const word = request.match(/\b(one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i)
+    const amount = hit?.value ?? (word ? wordNumbers[word[1].toLowerCase()] : undefined)
+    const subtract = /\b(remove|subtract|fewer|less|decrease|reduce|lower)\b/i.test(request)
+    const add = /\b(add|more|increase|raise|higher|extra)\b/i.test(request)
+    const absolute = /\b(?:set|make|change)\b|\bto\s+(?:\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(request)
+    const value = !absolute && (add || subtract) ? base + (subtract ? -1 : 1)*(amount ?? 1) : amount
+    if (value !== undefined) return {ok:true,value:Math.round(clampTo(param,value))}
+  }
   if (hit) {
     const amount = toStored(hit.value)
     if ((UP.test(t) || DOWN.test(t)) && !ABSOLUTE.test(t)) {
@@ -279,6 +300,7 @@ export function resolveValue(cap: Capability, request: string, node: DesignNode,
       return color ? { ok: true, value: color } : { ok: false, reason: 'Which color? Try a name like blue or a hex like #2563eb.' }
     }
     case 'text': {
+      if (cap.id.startsWith('grid_') && cap.id.endsWith('_track')) return { ok: true, value: request }
       const value = textValue(request)
       return value ? { ok: true, value } : { ok: false, reason: 'What should it say? Put the new name in quotes.' }
     }
@@ -302,11 +324,11 @@ function setEffects(list: DesignEffect[]): Partial<DesignNode> {
   return syncLegacyEffectFields(list) as Partial<DesignNode>
 }
 
-function withShadow(node: DesignNode, edit: (fx: DesignEffect) => DesignEffect): Partial<DesignNode> {
+function withShadow(node: DesignNode, edit: (fx: DesignEffect) => DesignEffect, type: EffectType = 'DROP_SHADOW'): Partial<DesignNode> {
   const list = getNodeEffects(node).slice()
-  let index = list.findIndex((fx) => fx.type === 'DROP_SHADOW' || fx.type === 'INNER_SHADOW')
+  let index = list.findIndex((fx) => fx.type === type)
   if (index < 0) {
-    list.push({ ...defaultEffect('DROP_SHADOW'), radius: 16, offsetY: 4, opacity: 0.15 })
+    list.push({ ...defaultEffect(type), radius: 16, offsetY: 4, opacity: 0.15 })
     index = list.length - 1
   }
   list[index] = edit({ ...list[index], visible: true })
@@ -486,6 +508,8 @@ const ALIGN_ITEMS: Record<string, ChoiceOption> = {
 }
 
 const SHAPES: Record<string, ChoiceOption> = {
+  line: choice(/\bline\b/i, 'Line'),
+  arrow: choice(/\barrow\b/i, 'Arrow'),
   circle: choice(/\b(circle|circular)\b/i, 'Circle'),
   ellipse: choice(/\b(ellipse|oval|elliptical)\b/i, 'Ellipse'),
   square: choice(/\bsquare\b/i, 'Square'),
@@ -516,7 +540,7 @@ function targetShape(request: string): string | undefined {
 function reshape(n: DesignNode, kind: string): Partial<DesignNode> {
   const w = n.width ?? 100
   const h = n.height ?? 100
-  const side = Math.round(Math.min(w, h))
+  const side = Math.max(1, Math.round(Math.min(w || 100, h || w || 100)))
   const sides: Record<string, number> = { triangle: 3, diamond: 4, pentagon: 5, hexagon: 6, octagon: 8, polygon: 5 }
   // Frames and images keep their type (they hold content); round or square their corners instead.
   if (n.type === 'frame' || n.type === 'image') {
@@ -525,6 +549,7 @@ function reshape(n: DesignNode, kind: string): Partial<DesignNode> {
     if (kind === 'square') return { width: side, height: side, radius: 0, cornerRadii: undefined, ...sizeFixedH(n), ...sizeFixedV(n) }
     return { radius: 0, cornerRadii: undefined }
   }
+  if (kind === 'line' || kind === 'arrow') return { type: kind, height: 0, stroke: n.stroke || n.fill || '#1A1A1A', strokeWidth: n.strokeWidth || 2, fill: undefined, fills: [] }
   const clear = { arcStart: undefined, arcSweep: undefined, arcInnerRadius: undefined, cornerRadii: undefined }
   if (kind === 'circle') return { ...clear, type: 'ellipse', width: side, height: side }
   if (kind === 'ellipse') return { ...clear, type: 'ellipse' }
@@ -550,10 +575,10 @@ export const CAPABILITIES: Capability[] = [
     label: 'Shape',
     description: 'Turn it into a different shape: circle, ellipse / oval, square, rectangle, triangle, diamond, pentagon, hexagon, octagon, or star ("make this square a circle").',
     keywords:
-      /\b(make|turn|change|convert|transform|morph|switch|reshape)\b.*\b(into|to|a|an)\s+(a\s+|an\s+)?(circle|circular|ellipse|oval|square|rectangle|rect|triangle|diamond|rhombus|pentagon|hexagon|octagon|polygon|star)\b/i,
+      /\b(make|turn|change|convert|transform|morph|switch|reshape)\b.*\b(into|to|a|an)\s+(a\s+|an\s+)?(circle|circular|ellipse|oval|square|rectangle|rect|triangle|diamond|rhombus|pentagon|hexagon|octagon|polygon|star|line|arrow)\b/i,
     unless: /\bcorners?\b|\bsquare (off|corners|edges)\b|\b(add|create|draw|insert)\s+(a|an|another|new)\b/i,
     param: { kind: 'choice', options: SHAPES },
-    appliesTo: (n) => ['rect', 'ellipse', 'polygon', 'star', 'frame', 'image'].includes(n.type),
+    appliesTo: (n) => ['rect', 'ellipse', 'polygon', 'star', 'frame', 'image', 'line', 'arrow'].includes(n.type),
     read: (n) => n.type,
     apply: (n, kind: string) => reshape(n, kind)
   },
@@ -566,10 +591,10 @@ export const CAPABILITIES: Capability[] = [
     description: 'Set or change the width ("width 320", "make it 40px wider", "make this wider", "narrower").',
     keywords: /\b(width|wide|wider|narrower|skinnier|slimmer)\b/i,
     unless: /\b(fill|hug|fixed)\b|\bline\s+(width|weight)\b|\b(stroke|border|outline)\b/i,
-    param: { kind: 'number', unit: 'px', min: 1, step: 20 },
+    param: { kind: 'number', unit: 'px', min: 0, step: 20 },
     appliesTo: hasBox,
     read: (n) => n.width ?? 0,
-    apply: (n, v: number) => ({ width: v, ...sizeFixedH(n) })
+    apply: (n, v: number) => ({ width: n.type==='line'||n.type==='arrow'?v:Math.max(1,v), ...sizeFixedH(n) })
   },
   {
     id: 'height',
@@ -578,10 +603,10 @@ export const CAPABILITIES: Capability[] = [
     description: 'Set or change the height ("height 48", "make it taller", "shorter").',
     keywords: /\b(height|tall|taller|shorter)\b/i,
     unless: /\bline[\s-]?height\b|\b(fill|hug|fixed)\b/i,
-    param: { kind: 'number', unit: 'px', min: 1, step: 20 },
+    param: { kind: 'number', unit: 'px', min: 0, step: 20 },
     appliesTo: hasBox,
     read: (n) => n.height ?? 0,
-    apply: (n, v: number) => ({ height: v, ...sizeFixedV(n) })
+    apply: (n, v: number) => ({ height: n.type==='line'||n.type==='arrow'?v:Math.max(1,v), ...sizeFixedV(n) })
   },
   {
     id: 'scale',
@@ -865,6 +890,69 @@ export const CAPABILITIES: Capability[] = [
     }
   },
 
+  {
+    id:'line_length',area:'size',label:'Line length',description:'Set the length of a line or arrow without changing its direction or stroke thickness.',
+    keywords:/\blength\b|\b(longer|shorter)\b/i,unless:/\b(dash|gap|text)\b/i,
+    param:{kind:'number',unit:'px',min:1,step:20},appliesTo:n=>n.type==='line'||n.type==='arrow',
+    read:n=>Math.hypot(n.width || 0,n.height || 0),
+    apply:(n,v:number)=>{const current=Math.hypot(n.width||0,n.height||0);return current?{width:(n.width||0)*v/current,height:(n.height||0)*v/current}:{width:v,height:0}}
+  },
+  {
+    id:'line_color',area:'stroke',label:'Line color',description:'Change the stroke color of a line, arrow or open path, including “make it red”.',
+    keywords:/\b(line|arrow|colou?r|make|change|set)\b/i,unless:/\b(shadow|background|fill)\b/i,
+    param:{kind:'color'},appliesTo:isOpenLine,read:n=>n.stroke,
+    apply:(n,v:string)=>({...strokeBase(n),stroke:v,strokePaint:undefined})
+  },
+  {
+    id:'stroke_profile',area:'stroke',label:'Width profile',description:'Set a line, arrow or path width profile: uniform, wedge, taper, swell, lens or bulge.',
+    keywords:/\b(profile|uniform|wedge|taper|swell|lens|bulge)\b/i,
+    param:{kind:'choice',options:Object.fromEntries(['uniform','wedge','taper','swell','lens','bulge'].map(mode=>[mode,choice(new RegExp('\\b'+mode+'(?:ed)?\\b','i'),mode)]))},
+    appliesTo:n=>['line','arrow','path'].includes(n.type),read:n=>n.strokeProfile||'uniform',
+    apply:(_n,v)=>v==='uniform'?{strokeProfile:undefined}:{strokeProfile:v,strokeDash:undefined,strokeGap:undefined}
+  },
+  {
+    id:'stroke_profile_flip',area:'stroke',label:'Reverse width profile',description:'Flip or reverse the line width profile direction.',
+    keywords:/\b(flip|reverse|invert)\b.*\bprofile\b|\bprofile\b.*\b(flip|reverse|invert)\b/i,
+    param:{kind:'action'},appliesTo:n=>['line','arrow','path'].includes(n.type),read:n=>Boolean(n.strokeProfileFlip),
+    apply:n=>({strokeProfileFlip:!n.strokeProfileFlip})
+  },
+  ...(['dash','gap'] as const).map((part):Capability=>({
+    id:'stroke_'+part+'_length',area:'stroke',label:part==='dash'?'Dash length':'Dash gap',
+    description:'Set line dash '+part+' in pixels without changing the stroke width.',
+    keywords:part==='dash'?/\bdash(?:ed)?[\s-]+(?:length|size)\b/i:/\bdash(?:ed)?[\s-]+(?:gap|spacing)\b/i,
+    param:{kind:'number',unit:'px',min:0,max:2000,step:1},appliesTo:n=>canStroke(n)&&n.type!=='text',
+    read:n=>part==='dash'?n.strokeDash||0:n.strokeGap||0,
+    apply:(n,v:number)=>part==='dash'?{...strokeBase(n),strokeDash:v,strokeGap:n.strokeGap??4,strokeProfile:undefined}:{...strokeBase(n),strokeGap:v,strokeDash:n.strokeDash||6,strokeProfile:undefined}
+  })),
+
+  {
+    id:'shape_count',area:'shape',label:'Point / side count',description:'Set the number of star points or polygon sides, from 3 to 60.',
+    keywords:/\b(counts?|points?|sides?|sided)\b/i,param:{kind:'number',unit:'px',min:3,max:60,step:1},
+    appliesTo:n=>n.type==='star'||n.type==='polygon',read:n=>n.type==='star'?n.starCount??5:n.polygonCount??3,
+    apply:(n,v:number)=>n.type==='star'?{starCount:Math.round(v)}:{polygonCount:Math.round(v)}
+  },
+  {
+    id:'star_ratio',area:'shape',label:'Star ratio',description:'Set the star inner-radius ratio as a percentage.',
+    keywords:/\b(ratio|inner[\s-]+radius)\b/i,param:{kind:'number',unit:'%',min:.01,max:.99,step:5},
+    appliesTo:n=>n.type==='star',read:n=>n.starRatio??.382,apply:(_n,v:number)=>({starRatio:v})
+  },
+  {
+    id:'arc_start',area:'shape',label:'Arc start',description:'Set the ellipse arc start angle in degrees.',
+    keywords:/\b(?:arc[\s-]+)?start(?:[\s-]+angle)?\b/i,param:{kind:'number',unit:'deg',step:15},
+    appliesTo:n=>n.type==='ellipse',read:n=>n.arcStart||0,apply:(_n,v:number)=>({arcStart:((v%360)+360)%360})
+  },
+  {
+    id:'arc_sweep',area:'shape',label:'Arc sweep',description:'Set ellipse sweep in degrees, or as a percentage of a full circle.',
+    keywords:/\bsweep\b/i,param:{kind:'number',unit:'deg',min:.1,max:360,step:15},
+    appliesTo:n=>n.type==='ellipse',read:n=>n.arcSweep??360,
+    apply:(_n,v:number,ctx)=>({arcSweep:Math.max(.1,Math.min(360,/\bsweep\b[^,;]*\d\s*%/i.test(ctx.request)?v*3.6:v))})
+  },
+  {
+    id:'arc_inner_radius',area:'shape',label:'Arc inner radius',description:'Set ellipse arc inner radius / donut hole ratio as a percentage.',
+    keywords:/\b(inner[\s-]+radius|ratio|donut[\s-]+hole|hole)\b/i,param:{kind:'number',unit:'%',min:0,max:.99,step:5},
+    appliesTo:n=>n.type==='ellipse',read:n=>n.arcInnerRadius||0,apply:(_n,v:number)=>({arcInnerRadius:v})
+  },
+
   // Stroke
   {
     id: 'stroke_add',
@@ -909,7 +997,7 @@ export const CAPABILITIES: Capability[] = [
     label: 'Stroke opacity',
     description: 'Set the stroke / border opacity ("border opacity 30%", "fainter border").',
     keywords:
-      /\b(stroke|border|outline)\b.*\b(opacity|transparen\w*|faint\w*|subtle)\b|\b(faint\w*|subtle|transparent)\s+(stroke|border|outline)\b/i,
+      /\b(stroke|border|outline|line|arrow)\b.*\b(opacity|transparen\w*|faint\w*|subtle)\b|\b(faint\w*|subtle|transparent)\s+(stroke|border|outline)\b/i,
     unless: /\b(remove|no (stroke|border|outline))\b/i,
     param: { kind: 'number', unit: '%', min: 0, max: 1, step: 20 },
     appliesTo: canStroke,
@@ -1007,6 +1095,15 @@ export const CAPABILITIES: Capability[] = [
 
   // Effects
   {
+    id: 'shadow_visibility', area: 'effects', label: 'Shadow visibility',
+    description: 'Show, hide, enable, or disable a shadow while keeping its settings.',
+    keywords: /\b(?:hide|show|enable|disable|turn)\b.*\bshadow\b|\bshadow\b.*\b(?:visible|hidden|visibility|enabled|disabled|on|off)\b/i,
+    param: { kind: 'toggle', off: /\b(?:hide|hidden|disable|disabled|off)\b/i, on: /\b(?:show|visible|enable|enabled|on)\b/i },
+    appliesTo: anyLayer,
+    read: n => getNodeEffects(n).some(effect => effect.type === 'DROP_SHADOW' && effect.visible),
+    apply: (n, v: boolean, ctx) => withShadow(n, effect => ({ ...effect, visible: v }), /\binner\b/i.test(ctx.request) ? 'INNER_SHADOW' : 'DROP_SHADOW')
+  },
+  {
     id: 'drop_shadow',
     area: 'effects',
     label: 'Drop shadow',
@@ -1038,7 +1135,7 @@ export const CAPABILITIES: Capability[] = [
     param: { kind: 'number', unit: 'px', min: 0, max: 400, step: 8 },
     appliesTo: anyLayer,
     read: (n) => getNodeEffects(n).find((fx) => fx.type.endsWith('SHADOW'))?.radius ?? 0,
-    apply: (n, v: number) => withShadow(n, (fx) => ({ ...fx, radius: v }))
+    apply: (n, v: number, ctx) => withShadow(n, (fx) => ({ ...fx, radius: v }), /\binner\b/i.test(ctx.request) ? 'INNER_SHADOW' : 'DROP_SHADOW')
   },
   {
     id: 'shadow_offset_y',
@@ -1050,7 +1147,7 @@ export const CAPABILITIES: Capability[] = [
     param: { kind: 'number', unit: 'px', min: -400, max: 400, step: 4 },
     appliesTo: anyLayer,
     read: (n) => getNodeEffects(n).find((fx) => fx.type.endsWith('SHADOW'))?.offsetY ?? 0,
-    apply: (n, v: number) => withShadow(n, (fx) => ({ ...fx, offsetY: v }))
+    apply: (n, v: number, ctx) => withShadow(n, (fx) => ({ ...fx, offsetY: v }), /\binner\b/i.test(ctx.request) ? 'INNER_SHADOW' : 'DROP_SHADOW')
   },
   {
     id: 'shadow_offset_x',
@@ -1061,7 +1158,7 @@ export const CAPABILITIES: Capability[] = [
     param: { kind: 'number', unit: 'px', min: -400, max: 400, step: 4 },
     appliesTo: anyLayer,
     read: (n) => getNodeEffects(n).find((fx) => fx.type.endsWith('SHADOW'))?.offsetX ?? 0,
-    apply: (n, v: number) => withShadow(n, (fx) => ({ ...fx, offsetX: v }))
+    apply: (n, v: number, ctx) => withShadow(n, (fx) => ({ ...fx, offsetX: v }), /\binner\b/i.test(ctx.request) ? 'INNER_SHADOW' : 'DROP_SHADOW')
   },
   {
     id: 'shadow_spread',
@@ -1072,7 +1169,7 @@ export const CAPABILITIES: Capability[] = [
     param: { kind: 'number', unit: 'px', min: -200, max: 200, step: 2 },
     appliesTo: anyLayer,
     read: (n) => getNodeEffects(n).find((fx) => fx.type.endsWith('SHADOW'))?.spread ?? 0,
-    apply: (n, v: number) => withShadow(n, (fx) => ({ ...fx, spread: v }))
+    apply: (n, v: number, ctx) => withShadow(n, (fx) => ({ ...fx, spread: v }), /\binner\b/i.test(ctx.request) ? 'INNER_SHADOW' : 'DROP_SHADOW')
   },
   {
     id: 'shadow_color',
@@ -1084,7 +1181,7 @@ export const CAPABILITIES: Capability[] = [
     param: { kind: 'color' },
     appliesTo: anyLayer,
     read: (n) => getNodeEffects(n).find((fx) => fx.type.endsWith('SHADOW'))?.color,
-    apply: (n, v: string) => withShadow(n, (fx) => ({ ...fx, color: v }))
+    apply: (n, v: string, ctx) => withShadow(n, (fx) => ({ ...fx, color: v }), /\binner\b/i.test(ctx.request) ? 'INNER_SHADOW' : 'DROP_SHADOW')
   },
   {
     id: 'shadow_opacity',
@@ -1095,7 +1192,7 @@ export const CAPABILITIES: Capability[] = [
     param: { kind: 'number', unit: '%', min: 0, max: 1, step: 10 },
     appliesTo: anyLayer,
     read: (n) => getNodeEffects(n).find((fx) => fx.type.endsWith('SHADOW'))?.opacity ?? 0.25,
-    apply: (n, v: number) => withShadow(n, (fx) => ({ ...fx, opacity: v }))
+    apply: (n, v: number, ctx) => withShadow(n, (fx) => ({ ...fx, opacity: v }), /\binner\b/i.test(ctx.request) ? 'INNER_SHADOW' : 'DROP_SHADOW')
   },
   {
     id: 'layer_blur',
@@ -1146,18 +1243,21 @@ export const CAPABILITIES: Capability[] = [
     apply: (_n, v: number, ctx) => {
       // "more transparent" lowers opacity even though it reads as "more".
       if (/\bmore\s+transparen/i.test(ctx.request) && !numbersIn(ctx.request).length) return { opacity: Math.max(0, (_n.opacity ?? 1) - 0.2) }
-      return { opacity: v }
+      return { opacity: /\btransparency\b/i.test(ctx.request) && numbersIn(ctx.request).length ? 1-v : v }
     }
   },
   {
     id: 'blend_mode',
     area: 'appearance',
     label: 'Blend mode',
-    description: 'Change the layer blend mode (multiply, screen, overlay, darken, lighten, …).',
-    keywords: /\bblend(ing)?\b|\b(multiply|darken|color burn|color dodge|soft light|hard light|difference|exclusion|luminosity|plus darker|plus lighter)\b/i,
+    description: `Change a shape or layer blend mode: ${BLEND_MODES.join(', ')}. Also accepts linear burn (Plus darker) and linear dodge (Plus lighter).`,
+    keywords: new RegExp(`\\bblend(?:ing)?\\b|\\b(?:${BLEND_MODES.filter(mode => !['Normal', 'Hue', 'Saturation', 'Color'].includes(mode)).map(mode => mode.replace(/\s+/g, '[\\s-]+')).join('|')}|linear[\\s-]+burn|linear[\\s-]+dodge)\\b|\\b(?:normal|hue|saturation|color)[\\s-]+mode\\b|\\bmode[\\s:=-]+(?:normal|hue|saturation|color)\\b`, 'i'),
     param: {
       kind: 'choice',
-      options: Object.fromEntries(BLEND_MODES.map((mode) => [mode, choice(new RegExp(`\\b${mode.replace(/\s+/g, '[\\s-]?')}\\b`, 'i'), mode)]))
+      options: Object.fromEntries(BLEND_MODES.map((mode) => {
+        const aliases = mode === 'Plus darker' ? '|linear[\\s-]+burn' : mode === 'Plus lighter' ? '|linear[\\s-]+dodge' : ''
+        return [mode, choice(new RegExp(`\\b(?:${mode.replace(/\s+/g, '[\\s-]?')}${aliases})\\b`, 'i'), mode)]
+      }))
     },
     appliesTo: anyLayer,
     read: (n) => n.blendMode,
@@ -1453,20 +1553,22 @@ export const CAPABILITIES: Capability[] = [
     id: 'layout_direction',
     area: 'layout',
     label: 'Auto layout direction',
-    description: 'Turn on auto layout / flexbox, switch it between row and column, or remove it.',
-    keywords: /\b(flex\s*box|flexbox|auto[\s-]?layout|row|column|horizontal(ly)?|vertical(ly)?|side by side|stack(ed)?)\b/i,
-    unless: /\b(align|justify|text|flip|mirror|padding|gap)\b/i,
+    description: 'Set frame flex flow to grid, horizontal row, vertical column, or none. Enables layout on plain frames.',
+    keywords: /\b(flex\s*box|flexbox|auto[\s-]?layout|flex[\s-]?flow|grid|row|column|horizontal(ly)?|vertical(ly)?|side by side|stack(ed)?)\b/i,
+    unless: /^(?!.*\bgrid\b).*\b(align|justify|text|flip|mirror|padding|gap|tracks?|width|height|size|sizing)\b/i,
     param: {
       kind: 'choice',
       options: {
-        none: choice(/\b(remove|turn off|disable|get rid of)\b/i, 'Off'),
+        none: choice(/\b(none|remove|turn off|disable|get rid of)\b/i, 'Off'),
+        grid: choice(/\bgrid\b/i, 'Grid'),
         vertical: choice(/\b(column|vertical(ly)?|stack(ed)?)\b/i, 'Column (vertical)'),
         horizontal: choice(/\b(row|horizontal(ly)?|side by side|flex\s*box|flexbox|flex|auto[\s-]?layout)\b/i, 'Row (horizontal)')
       }
     },
     appliesTo: isFrame,
-    read: (n) => n.layout?.mode || 'none',
-    apply: (n, v: 'horizontal' | 'vertical' | 'none', ctx) => {
+    read: (n) => n.layout?.grid ? 'grid' : n.layout?.mode || 'none',
+    apply: (n, v: 'horizontal' | 'vertical' | 'none' | 'grid', ctx) => {
+      if (v === 'grid') return withLayout(n, ctx.nodes, layout => ({ grid: layout.grid || { columns: 2, rows: 'auto' } }))
       if (v === 'none') return { layout: { ...(n.layout || { mode: 'none' }), mode: 'none' } }
       if (!isAutoLayout(n)) {
         const working = ctx.nodes.map((item) => (item.id === n.id && item.type !== 'frame' ? { ...item, type: 'frame' as const } : item))
@@ -1502,7 +1604,16 @@ export const CAPABILITIES: Capability[] = [
     apply: (n, v: number, ctx) =>
       withLayout(n, ctx.nodes, (layout) => {
         const p = { ...normalizePadding(layout.padding) }
-        for (const side of paddingSides(ctx.request)) p[side] = v
+        const shorthand = ctx.request.match(/\bpadding\s*(?:to|:|=)?\s*(\d+(?:\.\d+)?)(?:\s+(\d+(?:\.\d+)?))?(?:\s+(\d+(?:\.\d+)?))?(?:\s+(\d+(?:\.\d+)?))?/i)
+        if (shorthand?.[2]) {
+          const values = shorthand.slice(1).filter(Boolean).map(Number)
+          p.t = values[0]; p.r = values[1]; p.b = values[2] ?? values[0]; p.l = values[3] ?? values[1]
+        } else for (const side of paddingSides(ctx.request)) p[side] = v
+        for (const hit of ctx.request.matchAll(/\b(top|right|bottom|left|horizontal|vertical)\s+(?:padding\s*)?(?:to|:|=)?\s*(\d+(?:\.\d+)?)/gi)) {
+          const value = Math.min(2000, Number(hit[2]))
+          const sides = hit[1].toLowerCase() === 'horizontal' ? ['l','r'] : hit[1].toLowerCase() === 'vertical' ? ['t','b'] : [hit[1][0].toLowerCase()]
+          for (const side of sides) p[side as keyof typeof p] = value
+        }
         return { padding: p.t === p.r && p.r === p.b && p.b === p.l ? p.t : p }
       })
   },
@@ -1571,6 +1682,58 @@ export const CAPABILITIES: Capability[] = [
     read: (n) => n.layout?.sizingV || 'fixed',
     apply: (n, v: LayoutSizing, ctx) => withLayout(n, ctx.nodes, () => ({ sizingV: v }))
   },
+
+  // Grid frame controls use the same data as the frame inspector.
+  ...(['columns', 'rows'] as const).map((axis): Capability => ({
+    id: 'grid_' + axis, area: 'layout', label: 'Grid ' + axis,
+    description: 'Set grid ' + axis + ' count, enabling grid flow on the frame.',
+    keywords: new RegExp('\\b(?:grid[\\s-]+)?' + axis + '\\b', 'i'),
+    unless: /\b(gap|spacing|track|width|height|size|span|auto)\b/i,
+    param: { kind: 'number', unit: 'px', min: 1, max: 100, step: 1 }, appliesTo: isFrame,
+    read: n => n.layout?.grid?.[axis] === 'auto' ? 1 : n.layout?.grid?.[axis] || 2,
+    apply: (n, v: number, ctx) => withLayout(n, ctx.nodes, layout => ({ grid: { columns: 2, rows: 'auto', ...layout.grid, [axis]: Math.max(1, Math.round(v)) } }))
+  })),
+  {
+    id:'layout_counter_gap',area:'layout',label:'Row gap',description:'Set row gap / counter-axis spacing for grid or wrapping frames.',
+    keywords:/\b(row|counter)[\s-]+(gap|spacing)\b/i,
+    param:{kind:'number',unit:'px',min:0,max:2000,step:4},appliesTo:isFrame,
+    read:n=>n.layout?.counterGap || 0,
+    apply:(n,v:number,ctx)=>withLayout(n,ctx.nodes,()=>({counterGap:v}))
+  },
+  ...(['column', 'row'] as const).map((axis): Capability => ({
+    id:'grid_'+axis+'_track',area:'layout',label:'Grid '+axis+' track sizing',
+    description:'Set grid '+axis+' track sizes to a fixed pixel size, hug, or fill. Say column width 120, row height 80, column tracks fill or row tracks hug.',
+    keywords:new RegExp('\\b'+axis+'s?[\\s-]+(?:tracks?|width|height|size|sizing)\\b','i'),
+    param:{kind:'text'},appliesTo:isFrame,read:n=>n.layout?.grid,
+    apply:(n,_v,ctx)=>withLayout(n,ctx.nodes,layout=>{
+      const grid={columns:2,rows:'auto' as const,...layout.grid}
+      const count=axis==='column'?grid.columns:typeof grid.rows==='number'?grid.rows:(grid.rowTracks?.length || 1)
+      const size=numberFor(ctx.request,new RegExp('\\b'+axis+'s?[\\s-]+(?:tracks?|width|height|size|sizing)\\b','i'))?.value
+      const track: 'hug'|'fill'|number = /\bhug\b/i.test(ctx.request)?'hug':/\bfill\b/i.test(ctx.request)?'fill':Math.max(1,size || 100)
+      return {grid:{...grid,[axis==='column'?'columnTracks':'rowTracks']:Array.from({length:count},()=>track)}}
+    })
+  })),
+
+  {
+    id:'layout_column_gap',area:'layout',label:'Column gap',description:'Set the column gap separately from the row gap.',
+    keywords:/\bcolumn[\s-]+(gap|spacing)\b/i,param:{kind:'number',unit:'px',min:0,max:2000,step:4},appliesTo:isFrame,
+    read:n=>typeof n.layout?.gap==='number'?n.layout.gap:0,
+    apply:(n,v:number,ctx)=>withLayout(n,ctx.nodes,()=>({gap:v}))
+  },
+  {
+    id:'grid_rows_auto',area:'layout',label:'Automatic grid rows',description:'Let the grid add rows automatically.',
+    keywords:/\b(?:auto(?:matic)?[\s-]+rows?|rows?\s+(?:to\s+)?auto(?:matic)?)\b/i,
+    param:{kind:'action'},appliesTo:isFrame,read:n=>n.layout?.grid?.rows,
+    apply:(n,_v,ctx)=>withLayout(n,ctx.nodes,layout=>({grid:{columns:2,...layout.grid,rows:'auto'}}))
+  },
+  ...(['column','row'] as const).map((axis):Capability=>({
+    id:'grid_'+axis+'_span',area:'sizing',label:'Grid '+axis+' span',description:'Set how many grid '+axis+'s the selected child spans.',
+    keywords:new RegExp('\\b'+axis+'[\\s-]+span\\b|\\bspan\\s+\\d+\\s+'+axis+'s?\\b','i'),
+    param:{kind:'number',unit:'px',min:1,max:100,step:1},
+    appliesTo:(n,nodes)=>Boolean(parentOf(n,nodes)?.layout?.grid),
+    read:n=>axis==='column'?n.gridColumnSpan || 1:n.gridRowSpan || 1,
+    apply:(_n,v:number)=>axis==='column'?{gridColumnSpan:Math.round(v)}:{gridRowSpan:Math.round(v)}
+  })),
 
   // Sizing inside a flex parent
   {
@@ -1717,7 +1880,7 @@ export const AREA_DESCRIPTIONS: Record<CapArea | 'component', string> = {
   effects: 'Shadows (drop or inner, blur, distance, color, strength) and layer or background blur.',
   appearance: 'Layer opacity / transparency, blend mode, hiding or showing, locking.',
   typography: 'Text styling: font, size, weight, italic, text color, line height, letter spacing, alignment, case, decoration, lists, truncation, wrapping.',
-  layout: 'Auto layout / flexbox on a frame: direction (row / column), gap, padding, aligning or distributing items, wrapping, hug or fixed frame size.',
+  layout: 'Frame flex flow: grid, row, column or none; grid rows, columns and track sizes; column and row gaps; padding on all four sides; alignment, distribution, wrapping and hug/fixed size.',
   sizing: 'How a child sizes inside auto layout: fill container, hug contents, fixed, or absolute position.',
   constraints: 'Constraints / pinning to the parent edges when it resizes.',
   frame: 'Frame clipping / overflow, or renaming the layer.'
@@ -1802,10 +1965,60 @@ function followUp(request: string, last: LastEdit | undefined, node: DesignNode)
     .map((cap) => ({ id: cap.id }))
 }
 
+/** Resolve short, subject-free replies against the property family just edited. */
+function contextualPropertyRequest(request: string, node: DesignNode, last?: LastEdit): string | null {
+  if (!last?.properties.length || last.targetId && last.targetId !== node.id) return null
+  if (/\b(?:stroke|border|outline|fill|shadow|effect|font|text|shape|frame|layer|object|element|rectangle|ellipse|star|polygon|position|coordinate|rotation|angle|width|wide|wider|narrower|height|tall|taller|shorter|dimensions?|size|resize|opacity|transparency|alpha|x|y|blur|spread|radius|corner|padding|gap|grid|side|count)s?\b/i.test(request)) return null
+  const caps=last.properties.map(capabilityById).filter((cap):cap is Capability=>Boolean(cap))
+  const cap=caps[caps.length-1]
+  if (!cap) return null
+  const area=cap.area
+  const subject=area==='stroke'?'stroke':area==='fill'?'fill':area==='effects'&&last.properties.some(id=>id.includes('shadow'))?(/\binner\b/i.test(last.request)?'inner shadow':'drop shadow'):null
+  if (subject && /^\s*(?:please\s+)?(?:remove|delete|clear)\s+(?:it|that|this)\s*[.!]?\s*$/i.test(request)) return 'remove '+subject
+  const color=extractColor(request)
+  const number=numbersIn(request)[0]
+  const percent=/%|\bpercent\b/i.test(request)
+  let property: string|undefined
+  if (color) property=area==='stroke'?'stroke color':area==='fill'?'fill color':area==='typography'?'text color':subject?.includes('shadow')?subject+' color':undefined
+  else if (number) {
+    if (area==='stroke') property=percent?'stroke opacity':'stroke width'
+    else if (subject?.includes('shadow')) property=percent?subject+' opacity':subject+' '+(cap.param.kind==='number'?cap.id.replace('shadow_','').replaceAll('_',' '):'blur')
+    else if (area==='fill'&&percent) property='fill opacity'
+    else if (area==='typography') property=cap.param.kind==='number'?cap.label:'font size'
+    else if (cap.param.kind==='number') property=cap.label
+  } else if(area==='stroke'&&/\b(dashed|dotted|solid|inside|outside|centered|round|square)\b/i.test(request)) property='stroke'
+  if(!property)return null
+  // New named subjects take the normal path above; only a short follow-up inherits context.
+  if(request.trim().split(/\s+/).length>12)return null
+  return property+' '+request
+}
+
 /** Every capability the words clearly name, with a value we can read. Used for instant edits. */
 export function matchCapabilities(request: string, node: DesignNode, last?: LastEdit): PropertyEdit[] {
+  if (isCanvasConversation(request)) return []
+  const pair=request.match(/(\d+(?:\.\d+)?)\s*(?:px|pixels?)?\s*(?:x|×|by)\s*(\d+(?:\.\d+)?)\s*(?:px|pixels?)?/i)
+  if (pair && !/\b(stroke|border|outline|shadow|font|text size|padding|gap)\b/i.test(request)) return [{id:'width',value:Math.max(1,Number(pair[1]))},{id:'height',value:Math.max(1,Number(pair[2]))}]
+  if (last?.targetId && last.targetId !== node.id) last=undefined
+  const contextual=contextualPropertyRequest(request,node,last)
+  if(contextual) {
+    const edits=matchCapabilities(contextual,node)
+    if(edits.length)return edits.map(edit=>({...edit,request:edit.request||contextual}))
+  }
+  const shadows=getNodeEffects(node).filter(fx=>fx.type==='DROP_SHADOW'||fx.type==='INNER_SHADOW')
+  const spoken=normalizeEffectSpeech(request,last,shadows.length===1&&shadows[0].type==='INNER_SHADOW'?'inner':'drop')
+  if(spoken && spoken!==request) return matchCapabilities(spoken,node,last).map(edit=>({...edit,request:edit.request||spoken}))
+
+  const shadowEdits = shadowQuickEdits(request, extractColor)
+  const visibility = capabilityById('shadow_visibility')!
+  if (visibility.keywords.test(request)) {
+    const resolved = resolveValue(visibility, request, node)
+    if (resolved.ok) return [...shadowEdits, { id: visibility.id, value: resolved.value }]
+  }
+  if (shadowEdits.length) return shadowEdits
   const found: PropertyEdit[] = []
   for (const cap of CAPABILITIES) {
+    if (cap.area === 'shape' && cap.id !== 'shape_type' && !cap.appliesTo(node, [])) continue
+    if (cap.id === 'line_color' && !isOpenLine(node)) continue
     if (!cap.keywords.test(request)) continue
     if (cap.unless?.test(request)) continue
     // Jev-built components resize their parts smartly (button height, field box); leave "bigger" to that.
@@ -1820,18 +2033,32 @@ export function matchCapabilities(request: string, node: DesignNode, last?: Last
   const drop = new Set<string>()
   if ([...ids].some((id) => id.startsWith('corner_') && id !== 'corner_radius')) drop.add('corner_radius')
   if ([...ids].some((id) => id.startsWith('shadow_'))) {
-    drop.add('shadow_color')
     if (!/\b(add|drop)\b/i.test(request)) drop.add('drop_shadow')
   }
+  if (ids.has('grid_column_track') || ids.has('grid_row_track')) {
+    for (const id of ['width', 'height', 'size', 'scale', 'frame_width_mode', 'frame_height_mode', 'width_sizing', 'height_sizing']) drop.add(id)
+  }
+  if (ids.has('line_length') && isOpenLine(node) && !/\bheight\b/i.test(request)) drop.add('height')
+  if ((ids.has('arc_inner_radius') || ids.has('star_ratio')) && !/\b(?:corner|border)[\s-]?radius\b|\bcorners?\b/i.test(request)) drop.add('corner_radius')
+  if (ids.has('arc_start') || ids.has('arc_sweep')) drop.add('rotation')
+  if (ids.has('stroke_profile_flip')) { drop.add('flip_horizontal'); drop.add('flip_vertical'); drop.add('flip_reset') }
+  if (ids.has('stroke_dash_length') || ids.has('stroke_gap_length')) {
+    drop.add('stroke_style')
+    if (!/\b(?:width|weight|thickness|thicker|thinner)\b/i.test(request)) drop.add('stroke_width')
+    drop.add('layout_gap')
+  }
+  if (ids.has('stroke_opacity')) drop.add('opacity')
+  if (ids.has('line_color')) drop.add('stroke_color')
   if (ids.has('stroke_remove')) {
-    for (const id of ['stroke_color', 'stroke_width', 'stroke_style', 'stroke_add', 'stroke_opacity']) drop.add(id)
+    for (const id of ['stroke_color', 'line_color', 'stroke_width', 'stroke_style', 'stroke_add', 'stroke_opacity']) drop.add(id)
   }
   // Any specific stroke setting already adds the stroke.
   if (['stroke_color', 'stroke_width', 'stroke_style', 'stroke_opacity', 'stroke_align'].some((id) => ids.has(id))) drop.add('stroke_add')
   if (ids.has('fill_remove') || ids.has('fill_gradient')) drop.add('fill_color')
   // Colors and "gradient" in a shader request describe the shader itself.
   if (ids.has('shader')) {
-    for (const id of ['fill_color', 'fill_gradient', 'text_color', 'layout_wrap', 'stroke_color']) drop.add(id)
+    if (!/\bblend(?:ing)?\b/i.test(request)) drop.add('blend_mode')
+    for (const id of ['fill_color', 'fill_gradient', 'text_color', 'layout_wrap', 'layout_direction', 'stroke_color']) drop.add(id)
   }
   if (ids.has('text_color')) drop.add('fill_color')
   if (ids.has('font_family') && ids.has('font_size') && !numbersIn(request).length) drop.add('font_size')
@@ -1882,7 +2109,7 @@ function formatValue(cap: Capability, value: unknown, unit?: string): string {
     const n = Number(value)
     if (cap.param.unit === '%') return cap.id === 'letter_spacing' && unit === 'px' ? `${n}px` : cap.id === 'letter_spacing' ? `${n}%` : `${Math.round(n * 100)}%`
     if (cap.param.unit === 'deg') return `${n}°`
-    return cap.id === 'max_lines' ? String(n) : `${n}px`
+    return cap.id === 'max_lines' || cap.id === 'shape_count' ? String(n) : `${n}px`
   }
   return String(value)
 }

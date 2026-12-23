@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
+import type { ChatAttachment } from '../shared/chatAttachments'
 import type {
   AgentEvent,
   BrowserFrame,
@@ -10,14 +11,33 @@ import type {
   InspectInfo,
   LayoutSyncItem,
   McpStatus,
+  PageState,
   Workspace
 } from '../shared/types'
-import type { AgentMcpLinkStatus, CodingAgentId } from '../shared/codingAgents'
+import type { AgentMcpLinkStatus, McpAgentId } from '../shared/codingAgents'
 import type { SnapshotEvent } from '../shared/snapshot'
 import type { JevQuestions, JevResponse, JevStatus, TranscriberStatus } from '../shared/jev'
 import type { QuiverGenerateInput, QuiverStatus, QuiverStreamEvent, QuiverVectorizeInput } from '../shared/quiver'
 
 const api = {
+  repositoryPages: (repo: import('../main/repositoryRunner').RepositoryInput | null, previewUrl?: string, requestId?: string): Promise<import('../shared/repositoryPages').RepositoryPageCatalog> => ipcRenderer.invoke('vanta:repositoryPages', repo, previewUrl, requestId),
+  onRepositoryPage: (callback: (value: {requestId: string; page: import('../shared/repositoryPages').RepositoryPage}) => void) => { const listener=(_event:Electron.IpcRendererEvent,value:{requestId:string;page:import('../shared/repositoryPages').RepositoryPage})=>callback(value);ipcRenderer.on('vanta:repositoryPage',listener);return()=>{ipcRenderer.removeListener('vanta:repositoryPage',listener)} },
+  addRepositoryPage: (sourceId: string, path: string, position: {x:number;y:number}): Promise<BrowserFrame> => ipcRenderer.invoke('vanta:addRepositoryPage', sourceId, path, position),
+  onFlowStep:(handler:(event:{id:string;step:import('../main/flowRecording').FlowStep})=>void)=>{const listener=(_event:unknown,value:{id:string;step:import('../main/flowRecording').FlowStep})=>handler(value);ipcRenderer.on('vanta:flowStep',listener);return()=>{ipcRenderer.off('vanta:flowStep',listener)}},
+  flowRecording: (id:string,record:boolean):Promise<import('../main/flowRecording').FlowStep[]|void>=>ipcRenderer.invoke('vanta:flowRecording',id,record),
+  forkRepositoryFrame: (id: string): Promise<BrowserFrame> => ipcRenderer.invoke('vanta:forkRepositoryFrame', id),
+  captureColorSampler: (): Promise<{dataUrl:string;width:number;height:number}> => ipcRenderer.invoke('vanta:captureColorSampler'),
+  applyRepositoryDesign: (id: string, patches: import('../main/repositoryDesignBuild').RepositoryPatch[]): Promise<import('../main/repositoryDesignBuild').RepositoryVersion> => ipcRenderer.invoke('vanta:applyRepositoryDesign', id, patches),
+  repositoryVersions: (id: string): Promise<import('../main/repositoryDesignBuild').RepositoryVersion[]> => ipcRenderer.invoke('vanta:repositoryVersions', id),
+  restoreRepositoryVersion: (id: string, versionId: string): Promise<import('../main/repositoryDesignBuild').RepositoryVersion> => ipcRenderer.invoke('vanta:restoreRepositoryVersion', id, versionId),
+  openBranchFolder: (id: string): Promise<void> => ipcRenderer.invoke('vanta:openBranchFolder', id),
+  openRepositoryFrame: (repo: import('../main/repositoryRunner').RepositoryInput | null, position: { x: number; y: number }): Promise<BrowserFrame | null> =>
+    ipcRenderer.invoke('vanta:openRepositoryFrame', repo, position),
+  onLiveStatus: (callback: (message: string) => void) => {
+    const listener = (_event: Electron.IpcRendererEvent, message: string) => callback(message)
+    ipcRenderer.on('vanta:liveStatus', listener)
+    return () => { ipcRenderer.removeListener('vanta:liveStatus', listener) }
+  },
   getStatus: (): Promise<ChromeStatus> => ipcRenderer.invoke('vanta:getStatus'),
   getWorkspace: (): Promise<Workspace> => ipcRenderer.invoke('vanta:getWorkspace'),
   getBrowsers: (): Promise<BrowserFrame[]> => ipcRenderer.invoke('vanta:getBrowsers'),
@@ -45,6 +65,7 @@ const api = {
     ipcRenderer.invoke('vanta:updateFrame', patch),
   setClickThrough: (enabled: boolean): Promise<void> => ipcRenderer.invoke('vanta:setClickThrough', enabled),
   setTheme: (theme: 'light' | 'dark'): Promise<void> => ipcRenderer.invoke('vanta:setTheme', theme),
+  getChatBrowserStates: (): Promise<PageState[]> => ipcRenderer.invoke('vanta:getChatBrowserStates'),
   openSidebarBrowser: (id: string, url: string): Promise<void> =>
     ipcRenderer.invoke('vanta:openSidebarBrowser', id, url),
   syncLayout: (items: LayoutSyncItem[]): Promise<void> => ipcRenderer.invoke('vanta:syncLayout', items),
@@ -55,6 +76,7 @@ const api = {
   ): Promise<void> => ipcRenderer.invoke('vanta:setMesurer', id, mode),
   setSnapshot: (id: string | null): Promise<void> => ipcRenderer.invoke('vanta:setSnapshot', id),
   snapshotPage: (id: string): Promise<void> => ipcRenderer.invoke('vanta:snapshotPage', id),
+  extractStyleGuide: (tabId: string): Promise<import('../shared/pageStyleGuide').PageStyleGuide> => ipcRenderer.invoke('vanta:extractStyleGuide', tabId),
   getDesign: (): Promise<DesignNode[]> => ipcRenderer.invoke('vanta:getDesign'),
   setDesign: (nodes: DesignNode[]): Promise<DesignNode[]> => ipcRenderer.invoke('vanta:setDesign', nodes),
   addDesign: (node: DesignNode): Promise<DesignNode[]> => ipcRenderer.invoke('vanta:addDesign', node),
@@ -62,8 +84,20 @@ const api = {
     ipcRenderer.invoke('vanta:screenshotBrowser', tabOrWindowId),
   setPages: (pages: DesignPage[], activePageId: string): Promise<void> =>
     ipcRenderer.invoke('vanta:setPages', pages, activePageId),
-  runAgent: (messages: Array<{ role: 'user' | 'assistant'; text: string }>): Promise<void> =>
-    ipcRenderer.invoke('vanta:runAgent', messages),
+  pickChatAttachments: (kind: 'files' | 'folder'): Promise<ChatAttachment[]> => ipcRenderer.invoke('vanta:pickChatAttachments', kind),
+  runAgent: (messages: import('../shared/chatAttachments').ChatAgentMessage[], model?: string, conversationId?: string): Promise<void> =>
+    ipcRenderer.invoke('vanta:runAgent', messages, model, conversationId),
+  cloudStatus: (): Promise<{ enabled: boolean; signedIn: boolean; email: string }> => ipcRenderer.invoke('vanta:cloudStatus'),
+  cloudSendCode: (email: string): Promise<void> => ipcRenderer.invoke('vanta:cloudSendCode', email),
+  cloudVerifyCode: (email: string, code: string): Promise<{ enabled: boolean; signedIn: boolean; email: string }> => ipcRenderer.invoke('vanta:cloudVerifyCode', email, code),
+  cloudSignOut: (): Promise<{ enabled: boolean; signedIn: boolean; email: string }> => ipcRenderer.invoke('vanta:cloudSignOut'),
+  openInAgent: (target: import('../shared/agentHandoff').AgentTarget, prompt: string, folder?: string): Promise<{ opened: boolean; copied: 'prompt' | 'command' | null; message: string }> => ipcRenderer.invoke('vanta:openInAgent', target, prompt, folder),
+  sendTeamInvites: (emails: string[], role: 'admin' | 'editor' | 'viewer'): Promise<Array<{ email: string; status: 'sent' | 'existing' | 'failed' }>> => ipcRenderer.invoke('vanta:sendTeamInvites', emails, role),
+  speechRealtimeToken: (): Promise<{ token: string }> => ipcRenderer.invoke('vanta:speechRealtimeToken'),
+  speechStatus: (): Promise<{ configured: boolean; managed: boolean }> => ipcRenderer.invoke('vanta:speechStatus'),
+  speechKey: (key: string): Promise<{ configured: boolean }> => ipcRenderer.invoke('vanta:speechKey', key),
+  speechVoices: (): Promise<Array<{ id: string; name: string }>> => ipcRenderer.invoke('vanta:speechVoices'),
+  speechCreate: (text: string, voice: string, model: string): Promise<string> => ipcRenderer.invoke('vanta:speechCreate', text, voice, model),
   agentStatus: (): Promise<{ configured: boolean }> => ipcRenderer.invoke('vanta:agentStatus'),
   /** Answer main-process requests that only the canvas can fulfil (render a layer, read tokens). */
   onRpc: (handler: (method: string, args: unknown) => Promise<unknown> | unknown): (() => void) => {
@@ -80,14 +114,63 @@ const api = {
   },
   agentSetKey: (key: string): Promise<{ configured: boolean }> => ipcRenderer.invoke('vanta:agentSetKey', key),
   getMcpStatus: (): Promise<McpStatus> => ipcRenderer.invoke('vanta:getMcpStatus'),
-  getAgentMcpLink: (agentId: CodingAgentId): Promise<AgentMcpLinkStatus> =>
+  importDesignSystem: (
+    mode: 'folder' | 'file'
+  ): Promise<{
+    root: string
+    target: string
+    name: string
+    skipped: number
+    files: Array<{ path: string; content: string }>
+    components: import('../shared/designSystemImport').ScannedComponent[]
+  } | null> =>
+    ipcRenderer.invoke('vanta:importDesignSystem', mode),
+  captureRepositoryPreview: (previewUrl?: string, onFirst?: (components: import('../shared/snapshot').RenderedRepositoryComponent[]) => void, repository?: import('../main/repositoryRunner').RepositoryInput, onStatus?: (text: string) => void):
+    Promise<import('../shared/snapshot').RenderedRepositoryComponent[]> => {
+    const id = globalThis.crypto.randomUUID()
+    const first = (_event: unknown, requestId: string, components: import('../shared/snapshot').RenderedRepositoryComponent[]) => {
+      if (requestId === id) onFirst?.(components)
+    }
+    if (onFirst) ipcRenderer.on('vanta:repositoryPreviewFirst', first)
+    const status = (_event: unknown, requestId: string, text: string) => {
+      if (requestId === id) onStatus?.(text)
+    }
+    ipcRenderer.on('vanta:repositoryPreviewStatus', status)
+    return ipcRenderer.invoke('vanta:captureRepositoryPreview', previewUrl, id, repository)
+      .finally(() => {
+        ipcRenderer.removeListener('vanta:repositoryPreviewFirst', first)
+        ipcRenderer.removeListener('vanta:repositoryPreviewStatus', status)
+      })
+  },
+  listGitLabRepositories: (token?: string): Promise<Awaited<ReturnType<typeof import('../main/designSystemGithub').listGitLabRepositories>>> =>
+    ipcRenderer.invoke('vanta:listGitLabRepositories', token),
+  listGithubRepositories: (token?: string): Promise<Awaited<ReturnType<typeof import('../main/designSystemGithub').listGithubRepositories>>> =>
+    ipcRenderer.invoke('vanta:listGithubRepositories', token),
+  importDesignSystemGithub: (input: {
+    renderedOnly?: boolean
+    provider?: 'github' | 'gitlab'
+    repo: string
+    branch?: string
+    token?: string
+  }): Promise<{
+    root: string
+    target: string
+    name: string
+    skipped: number
+    files: Array<{ path: string; content: string }>
+    components: import('../shared/designSystemImport').ScannedComponent[]
+    image?: string
+  }> => ipcRenderer.invoke('vanta:importDesignSystemGithub', input),
+  getAgentMcpLink: (agentId: McpAgentId): Promise<AgentMcpLinkStatus> =>
     ipcRenderer.invoke('vanta:getAgentMcpLink', agentId),
-  connectAgentMcp: (agentId: CodingAgentId): Promise<AgentMcpLinkStatus> =>
+  connectAgentMcp: (agentId: McpAgentId): Promise<AgentMcpLinkStatus> =>
     ipcRenderer.invoke('vanta:connectAgentMcp', agentId),
-  disconnectAgentMcp: (agentId: CodingAgentId): Promise<AgentMcpLinkStatus> =>
+  disconnectAgentMcp: (agentId: McpAgentId): Promise<AgentMcpLinkStatus> =>
     ipcRenderer.invoke('vanta:disconnectAgentMcp', agentId),
-  confirmCloudAgentMcp: (agentId: CodingAgentId): Promise<AgentMcpLinkStatus> =>
+  confirmCloudAgentMcp: (agentId: McpAgentId): Promise<AgentMcpLinkStatus> =>
     ipcRenderer.invoke('vanta:confirmCloudAgentMcp', agentId),
+  openRepositorySetupPopup: (provider: 'github' | 'gitlab'): Promise<void> =>
+    ipcRenderer.invoke('vanta:openRepositorySetupPopup', provider),
   openExternal: (url: string): Promise<void> => ipcRenderer.invoke('vanta:openExternal', url),
   jevStatus: (): Promise<JevStatus> => ipcRenderer.invoke('vanta:jevStatus'),
   jevSetKey: (key: string): Promise<JevStatus> => ipcRenderer.invoke('vanta:jevSetKey', key),

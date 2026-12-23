@@ -13,6 +13,7 @@ export type FramePresetCategory = {
 }
 
 export const FRAME_PRESET_CATEGORIES: FramePresetCategory[] = [
+  { id: 'file-cover', label: 'File cover', presets: [{ name: 'File cover', width: 1440, height: 960 }] },
   {
     id: 'phone',
     label: 'Phone',
@@ -100,15 +101,6 @@ export const FRAME_PRESET_CATEGORIES: FramePresetCategory[] = [
       { name: 'LinkedIn cover', width: 1584, height: 396 }
     ]
   },
-  {
-    id: 'community',
-    label: 'Figma Community',
-    presets: [
-      { name: 'Plugin icon', width: 128, height: 128 },
-      { name: 'Profile banner', width: 1680, height: 240 },
-      { name: 'Plugin / file cover', width: 1920, height: 1080 }
-    ]
-  }
 ]
 
 /** Curated sizes for live browser viewports (phone / tablet / desktop / presentation). */
@@ -123,7 +115,8 @@ export const BROWSER_SIZE_PRESETS: FramePresetCategory[] = [
       { name: 'iPhone Air', width: 420, height: 912 },
       { name: 'iPhone 13 & 14', width: 390, height: 844 },
       { name: 'Android Compact', width: 412, height: 917 },
-      { name: 'Android Medium', width: 360, height: 800 }
+      { name: 'Android Medium', width: 360, height: 800 },
+      { name: 'iPhone 6/7/8', width: 375, height: 667 }
     ]
   },
   {

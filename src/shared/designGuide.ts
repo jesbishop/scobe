@@ -15,6 +15,13 @@ Design like a senior product designer. Restraint, rhythm and hierarchy beat deco
 5. Style: apply type, color, radius and effects from one small consistent set.
 6. Review: render_node on the top-level frame, compare against the checklist below, fix what fails, render again. Do at least one review pass before saying you're done.
 
+## New screens are prototypes
+- Any new screen, flow or app idea starts as an interactive prototype: create_prototype with one self-contained HTML document (inline CSS and JS). People should be able to click around in it, not just look at it.
+- Make it work like the real thing: buttons and links that switch views, tabs that change content, hover/focus/active/disabled states, inputs that take text and validate, modals and menus that open and close, toasts, empty and loading states. Keep state in plain JS; no build step, no external scripts.
+- Follow this guide inside the prototype too: the file's tokens (get_tokens) as CSS variables, the type scale, 4/8px spacing, real copy.
+- Review by using it: screenshot the browserId, click and type_text through the main path, then update_prototype with fixes. Say what you tested.
+- Static design frames (add_design_frame and the add_design_* tools) are for when someone asks for a static frame, edits an existing one, or works on a design system board. Existing frames stay as they are.
+
 ## Layout and spacing
 - Spacing comes from a 4px base, mostly the 8px steps: 4, 8, 12, 16, 24, 32, 48, 64, 96.
 - Related things sit closer than unrelated things. Gap inside a group < gap between groups < section padding.
@@ -48,7 +55,8 @@ Design like a senior product designer. Restraint, rhythm and hierarchy beat deco
 - Inputs: height 40-44, 1px border, 12-14 inner padding, label above (14px, 500), helper text below (13px, secondary color).
 - Cards: padding 20-24, radius 12-16, consistent internal gaps. Cards in a row share height and structure.
 - Navigation: 56-72 tall, logo left, 3-6 links, one primary action right.
-- Icons: one style (outline or filled) at 16-20px, aligned to text centers. Never use emoji as icons.
+- Icons: real vector icons from add_icon (Lucide by default; search_icons to find names). One style per screen, 16-20px next to text (24 for standalone), stroke 1.5-2, colored like the text beside them, centered on the text line. Never use emoji, letters or colored dots as icons.
+- Logos, illustrations and custom marks: add_svg with markup or an .svg URL (brand logos: add_icon with "simple-icons:<brand>"). Keep them as vectors, never screenshots.
 
 ## Avoid (looks AI-generated)
 - Purple-to-blue gradients, glowing blobs and gradient text by default.
@@ -56,6 +64,11 @@ Design like a senior product designer. Restraint, rhythm and hierarchy beat deco
 - Too many sizes, weights, colors, radii or shadows on one screen.
 - Random spacing values (13, 27, 41) instead of the scale.
 - Placeholder copy, fake logos made of text, emoji icons, decorative borders on everything.
+
+## MCP layout and coordinates
+Creation coordinates default to world space, including when parentId is supplied. For nested frames, text, shapes, icons, and SVG, pass coordinateSpace: "parent" with parentId to use parent-local x/y instead. Auto-layout positions participating children automatically. Stored child x/y and update_design patches are parent-local; move_design uses world space unless relative=true.
+set_layout preserves omitted fields and supports sizingH/sizingV: "hug" or "fixed", numeric padding or {t,r,b,l}, and gap: "auto". Empty hug frames retain their initial size until children arrive; filled frames size to their content and padding. Reuse the returned post-layout geometry.
+render_node supplies a standard MCP PNG plus bounded geometry. If the client/model cannot view image tool results, use a vision-capable model for visual review. Geometry checks are useful but are not visual inspection.
 
 ## Review checklist (after render_node)
 - Is there one obvious focal point, and is the reading order clear in two seconds?

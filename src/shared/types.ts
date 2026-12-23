@@ -22,6 +22,10 @@ export type BrowserTab = {
 }
 
 export type BrowserFrame = {
+  /** importPreview: the app an import started; the main page flow takes it over as its first page. */
+  liveRepository?: { name: string; branch?: string; local: boolean; flowDesign?: boolean; importPreview?: boolean }
+  /** On-disk design copy (repository worktree or prototype folder) used by Build. */
+  repositoryFolder?: string
   id: string
   x: number
   y: number
@@ -59,6 +63,8 @@ export type Workspace = {
   version: 2
   camera: Camera
   browsers: Array<{
+    liveRepository?: BrowserFrame['liveRepository']
+    repositoryFolder?: string
     id: string
     x: number
     y: number
@@ -87,6 +93,7 @@ export type DesignTool =
   | 'text-on-path'
   | 'comment'
   | 'measure'
+  | 'eyedropper'
   | 'widget'
 export type SwitchMode = 'draw' | 'design' | 'chat'
 export type ShapeKind = 'rect' | 'line' | 'arrow' | 'ellipse' | 'polygon' | 'star'
@@ -138,6 +145,29 @@ export type ExportSetting = {
 }
 
 export type DesignNode = {
+  /** Frame chosen as this file's dashboard cover. */
+  isFileThumbnail?: boolean
+  sourceSelector?: string
+  sourcePosition?: { x: number; y: number }
+  liveSourceFrame?: string
+  /** A live page in design mode: a frame-sized clip whose page content scrolls inside it. */
+  repositoryViewport?: boolean
+  sourceLayoutReady?: boolean
+  flowSourceId?: string
+  sourcePathname?: string
+  variableBindings?: Record<string,string>
+  variableModes?: Record<string,string>
+  componentInstance?: import('./componentInstances').ComponentInstance
+  componentDefinition?: import('./components').ComponentDefinition
+  /** Figma "individual strokes": per-side stroke weights (inside). Unset means every side uses strokeWidth. */
+  strokeSides?: { t: number; r: number; b: number; l: number }
+  /** Figma's componentPropertyReferences: which component property drives this layer's visibility or text. */
+  componentPropertyRefs?: import('./components').ComponentPropertyRefs
+  /** On an instance root: its own value for each component property (by property id). */
+  componentPropertyValues?: Record<string, string | boolean>
+  /** Collection id of the design system this component belongs to. */
+  systemId?: string
+  repositoryComponentPath?: string
   id: string
   type:
     | 'section'
@@ -227,6 +257,14 @@ export type DesignNode = {
   backgroundBlur?: number
   /** Figma-style effect stack (preferred over legacy shadow / blur fields). */
   effects?: import('./effects').DesignEffect[]
+  /** Local effect (or shader) style the effect stack follows until detached. */
+  effectStyleId?: string
+  /** Local text style the typography follows until detached. */
+  textStyleId?: string
+  /** Figma "Use as mask": this layer's shape clips every sibling above it and is not painted itself. */
+  isMask?: boolean
+  /** Component set (variants container). Children are variant mains. */
+  componentSet?: { id: string }
   blendMode?: string
   /** Persisted export presets (Figma Export section). */
   exportSettings?: ExportSetting[]
@@ -400,6 +438,7 @@ export type InspectInfo = {
 }
 
 export type AgentEvent =
+  | { type: 'sources'; sources: import('./chatSources').ChatSource[] }
   | { type: 'text'; text: string }
   | { type: 'tool'; name: string; summary: string }
   | { type: 'done' }
@@ -419,6 +458,11 @@ export type BuildUiEvent =
   | { type: 'mcp:status'; running: boolean; url: string; port: number }
   | { type: 'ui:open-coding-agent'; agentId: string; projectName?: string }
   | { type: 'ui:set-page'; pageId: string }
+  /** Bring a canvas rectangle into view (a new prototype frame, so it renders and can be clicked). */
+  | { type: 'ui:reveal-rect'; x: number; y: number; width: number; height: number; selectBrowserId?: string }
+  /** Show or hide the “Generating page…” overlay on a live browser frame while a prototype is assembled. */
+  | { type: 'ui:prototype-generating'; frameId: string; active: boolean; label?: string }
+  | { type: 'ui:browser-geometry'; frameId: string; x: number; y: number; width?: number; height?: number }
 
 export const DEFAULT_VIEWPORT = { width: 1100, height: 720 }
 export const MIN_VIEWPORT = { width: 320, height: 200 }

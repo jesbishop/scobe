@@ -1,6 +1,7 @@
 import type { AutoLayout, DesignNode, LayoutSizing } from './types'
 import type { Paint } from './paint'
 import { applyAutoLayout } from './layoutEngine'
+import { sanitizeSvg } from './svgMarkup'
 
 /** Element captured from a live browser, in Paper Snapshot shape. */
 export type SnapshotFill =
@@ -22,8 +23,11 @@ export type SnapshotShadow = {
   inset?: boolean
 }
 
+export type RenderedRepositoryComponent = { key: string; name: string; tree: SnapshotNode; category?: string; kind?: 'component' | 'template'; pageName?: string; viewport?: 'Desktop' | 'Tablet' | 'Mobile' }
+
 export type SnapshotNode = {
   kind: 'frame' | 'text' | 'image'
+  sourceSelector?: string
   tag: string
   name: string
   x: number
@@ -110,6 +114,8 @@ function paintsFromFill(fill: SnapshotFill | null | undefined, nextId: () => str
 }
 
 function applyCommon(node: DesignNode, snap: SnapshotNode): DesignNode {
+  node.sourceSelector = snap.sourceSelector
+  if (snap.sourceSelector) node.sourcePosition = { x: node.x, y: node.y }
   if (snap.opacity != null && snap.opacity < 0.999) node.opacity = Math.max(0, Math.min(1, snap.opacity))
   if (snap.radius && snap.radius > 0) node.radius = Math.round(snap.radius * 10) / 10
   if (snap.cornerRadii) {
@@ -607,7 +613,7 @@ export function importSnapshot(
           pageId: place.pageId,
           name,
           imageDataUrl: snap.fill.dataUrl,
-          svgMarkup: snap.svg || undefined,
+          svgMarkup: snap.svg ? sanitizeSvg(snap.svg) : undefined,
           radius: snap.radius
         },
         snap

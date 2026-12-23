@@ -69,10 +69,13 @@ export function ShaderFillsPopup({
   placement = 'toolbar',
   anchor: anchorProp,
   ignoreRef,
+  title = 'Shader fills',
   onClose,
   onSelect
 }: {
   open: boolean
+  /** Header title: "Shader fills" for paints, "Shader effects" for effects. */
+  title?: string
   selectedKind: ShaderKind | null
   inFileKinds?: ShaderKind[]
   /** `beside` portals the popup to the left of `anchor` instead of above the toolbar. */
@@ -159,14 +162,14 @@ export function ShaderFillsPopup({
           className={beside ? 'shader-fills-popup is-beside' : 'shader-fills-popup'}
           data-chrome-overlay=""
           role="dialog"
-          aria-label="Shader fills"
+          aria-label={title}
           {...motionProps}
           transition={spring}
           onPointerDown={beside ? (event) => event.stopPropagation() : undefined}
         >
           <header className="shader-fills-head">
             <div className="shader-fills-title">
-              <strong>Shader fills</strong>
+              <strong>{title}</strong>
               <span className="shader-fills-beta">Beta</span>
             </div>
             <div className="shader-fills-actions">

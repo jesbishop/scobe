@@ -1,10 +1,14 @@
-import { BrowserWindow, WebContentsView, nativeImage, type Session, type WebContents } from 'electron'
+import { reloadRepositoryPage } from './repositoryPageReload'
+import { BrowserWindow, View, WebContentsView, nativeImage, type Session, type WebContents } from 'electron'
 import { join } from 'node:path'
 import { BROWSER_PARTITION, DEFAULT_URL, type ChromeStatus, type InspectInfo, type PageState } from '../shared/types'
 import { normalizeUrl } from '../shared/url'
 import { MESURER_SCRIPT } from './mesurerScript'
 import { SNAPSHOT_SCRIPT } from './snapshotScript'
+import { STYLE_GUIDE_SCRIPT } from './styleGuideScript'
+import type { PageStyleGuide } from '../shared/pageStyleGuide'
 import type { SnapshotEvent, SnapshotNode } from '../shared/snapshot'
+import { prepareSvg } from '../shared/svgMarkup'
 import { buildCursorAgentsUrl } from './mcpInstallLinks'
 import { getPublicMcpUrl } from './mcpTunnel'
 
@@ -27,14 +31,14 @@ function cursorVantaMcpBannerScript(): string {
   hint.style.opacity = '0.82';
   hint.style.flex = '1 1 160px';
   hint.textContent = isInstall
-    ? 'Confirm install so “vanta” appears under Connectors / MCP, then open Agents.'
-    : 'Open + → MCP Servers (or Connectors) and enable “vanta”. Do not use Cursor canvas tools.';
+    ? 'Confirm install so “scobe” appears under Connectors / MCP, then open Agents.'
+    : 'Open + → MCP Servers (or Connectors) and enable “scobe”. Do not use Cursor canvas tools.';
   bar.appendChild(label);
   bar.appendChild(hint);
   if (isInstall) {
     var go = document.createElement('button');
     go.textContent = 'Open Agents';
-    go.style.cssText = 'height:28px;padding:0 12px;border:0;border-radius:8px;background:#0d99ff;color:#fff;font-weight:600;cursor:pointer';
+    go.style.cssText = 'height:28px;padding:0 12px;border:0;border-radius:8px;background:#304D7A;color:#fff;font-weight:600;cursor:pointer';
     go.onclick = function(){ location.href = ${JSON.stringify(agentsUrl)}; };
     bar.appendChild(go);
   } else if (${JSON.stringify(publicUrl)}) {
@@ -75,6 +79,7 @@ type Rect = { x: number; y: number; width: number; height: number }
 type Page = {
   id: string
   windowId: string
+  clipView?: View
   view: WebContentsView
   url: string
   title: string
@@ -123,6 +128,7 @@ export class BrowserHost {
   private ignoreMouse = false
   private attachedOrder: string[] = []
   private theme: 'light' | 'dark' = 'light'
+  private autoDarkPages = new WeakSet<WebContents>()
   private listeners = new Set<() => void>()
   private inspectListeners = new Set<(info: InspectInfo | null) => void>()
   private snapshotListeners = new Set<(event: SnapshotEvent) => void>()
@@ -156,9 +162,9 @@ export class BrowserHost {
     return () => this.snapshotListeners.delete(listener)
   }
 
-  list(): PageState[] {
+  list(includeSidebar = false): PageState[] {
     return [...this.pages.values()]
-      .filter((page) => page.kind !== 'sidebar')
+      .filter((page) => includeSidebar || page.kind !== 'sidebar')
       .map((page) => ({
         id: page.id,
         windowId: page.windowId,
@@ -194,7 +200,10 @@ export class BrowserHost {
     })
     view.setBackgroundColor(this.theme === 'dark' ? '#2c2c2cff' : '#ffffffff')
     const wc = view.webContents
+    const clipView = input.id.startsWith('vanta-chat-browser-') ? new View() : undefined
+    clipView?.addChildView(view)
     const page: Page = {
+      clipView,
       id: input.id,
       windowId: input.windowId,
       view,
@@ -229,7 +238,12 @@ export class BrowserHost {
         }
       }
     }))
-    await wc.loadURL(page.url)
+    // Don't await load — Insert / Generate need the frame on the canvas immediately with the
+    // generating shimmer; did-finish-load clears loading and ends the overlay.
+    void wc.loadURL(page.url).catch(() => {
+      page.loading = false
+      if (page.kind !== 'sidebar') this.emit()
+    })
     if (page.kind !== 'sidebar') this.emit()
   }
 
@@ -267,7 +281,11 @@ export class BrowserHost {
 
   async navigate(id: string, url: string): Promise<void> {
     const page = this.require(id)
-    await page.view.webContents.loadURL(normalizeUrl(url))
+    // Return as soon as navigation starts so Insert can place frames without waiting on load.
+    void page.view.webContents.loadURL(normalizeUrl(url)).catch(() => {
+      page.loading = false
+      this.emit()
+    })
   }
 
   async back(id: string): Promise<void> {
@@ -284,10 +302,14 @@ export class BrowserHost {
     this.require(id).view.webContents.reload()
   }
 
+  async reloadAndWait(id: string): Promise<void> {
+    await reloadRepositoryPage(this.require(id).view.webContents)
+  }
+
   async focus(id: string): Promise<void> {
     const page = this.pages.get(id)
     if (!page || !this.win || !page.attached) return
-    this.win.contentView.addChildView(page.view)
+    this.win.contentView.addChildView(page.clipView || page.view)
     this.attachedOrder = this.attachedOrder.filter((item) => item !== page.id)
     this.attachedOrder.push(page.id)
     page.view.webContents.focus()
@@ -334,6 +356,13 @@ export class BrowserHost {
     for (const item of ordered) {
       const page = this.pages.get(item.id)
       if (!page) continue
+      // Keep the latest CSS viewport even while a Design snapshot pins the BrowserView —
+      // but never fight that pin with hole/zoom (zoom=1 on a large hole lays out ~3000px wide).
+      page.viewport = { ...item.viewport }
+      if (page.capturing) {
+        shown.push(page.id)
+        continue
+      }
       const hole = item.bounds
       const clip = item.clip
       const ignore = this.ignoreMouse && page.kind !== 'sidebar'
@@ -345,7 +374,7 @@ export class BrowserHost {
         hole.height > 2 &&
         !ignore
       if (!show) {
-        if (!page.capturing) this.detach(page)
+        this.detach(page)
         continue
       }
       shown.push(page.id)
@@ -358,7 +387,6 @@ export class BrowserHost {
       const zoom = Math.min(5, Math.max(0.25, hole.width / Math.max(1, item.viewport.width)))
       const clipX = Math.round((clip.x - hole.x) / zoom)
       const clipY = Math.round((clip.y - hole.y) / zoom)
-      page.viewport = { ...item.viewport }
       const moved =
         !page.lastBounds ||
         page.lastBounds.x !== bounds.x ||
@@ -366,10 +394,15 @@ export class BrowserHost {
         page.lastBounds.width !== bounds.width ||
         page.lastBounds.height !== bounds.height
       if (moved) {
-        page.view.setBounds(bounds)
+        if (page.clipView) page.clipView.setBounds(bounds)
+        else page.view.setBounds(bounds)
         page.lastBounds = bounds
       }
-      if (page.lastZoom === null || Math.abs(page.lastZoom - zoom) >= 0.002) {
+      if (page.clipView) {
+        // Crop a full-size page rather than resizing its layout around overlays.
+        page.view.setBounds({ x: Math.round(hole.x - clip.x), y: Math.round(hole.y - clip.y), width: Math.max(1, Math.round(hole.width)), height: Math.max(1, Math.round(hole.height)) })
+      }
+      if (page.lastZoom === null || Math.abs(page.lastZoom - zoom) >= 0.002 || Math.abs(page.view.webContents.getZoomFactor() - zoom) >= 0.002) {
         try {
           page.view.webContents.setZoomFactor(zoom)
           page.lastZoom = zoom
@@ -394,7 +427,7 @@ export class BrowserHost {
         if (!page || !this.win) continue
         const wasAttached = page.attached
         try {
-          this.win.contentView.addChildView(page.view)
+          this.win.contentView.addChildView(page.clipView || page.view)
           page.attached = true
         } catch {
           page.attached = true
@@ -479,14 +512,145 @@ export class BrowserHost {
     }, 140)
   }
 
-  /** Snapshot the whole page (not just one element). The result arrives through the normal Snapshot poll. */
+  /**
+   * Full-page snapshot for repository Design mode. Matches Live 1:1 (same as Claude prototypes):
+   * keep the Live CSS layout (zoom = hole/frame already produces frame-sized layout). Do NOT use
+   * CDP Emulation.setDeviceMetricsOverride here — that fought Electron zoom and made Design
+   * layers bigger or smaller than Live. Only re-pin zoom/bounds when the page isn't laid out yet.
+   */
   async snapshotPage(id: string): Promise<void> {
     const page = this.require(id)
-    if (this.snapshotId !== id) this.setSnapshot(id)
-    await page.view.webContents.executeJavaScript(
-      `${SNAPSHOT_SCRIPT}; window.__vantaSnapshot && (window.__vantaSnapshot.enable(), window.__vantaSnapshot.capturePage());`,
-      true
-    )
+    if (this.snapshotId === id) this.setSnapshot(null)
+    const release = await this.ensureRenderable(page)
+    const restore = await this.ensureRepositoryCaptureLayout(page)
+    try {
+      page.view.setVisible(true)
+      await this.waitIdle(page)
+      const size = { width: Math.round(page.viewport.width || 1280), height: Math.round(page.viewport.height || 800) }
+      const wc = page.view.webContents
+      type Consumed = { status?: string; tree?: SnapshotNode; autoDarkClip?: Electron.Rectangle; cssWidth?: number; cssHeight?: number; message?: string } | null
+      const captureOnce = async (): Promise<{ tree: SnapshotNode; cssWidth: number; autoDarkClip?: Electron.Rectangle }> => {
+        await wc.executeJavaScript(`${SNAPSHOT_SCRIPT}; window.__vantaSnapshot && window.__vantaSnapshot.capturePage();`, true)
+        const deadline = Date.now() + 60_000
+        let result: Consumed = null
+        while (Date.now() < deadline) {
+          result = (await wc.executeJavaScript('window.__vantaSnapshot ? window.__vantaSnapshot.consume() : null', true)) as Consumed
+          if (result?.status && result.status !== 'pending') break
+          await new Promise(resolve => setTimeout(resolve, 150))
+        }
+        if (result?.status !== 'ready' || !result.tree) throw new Error(result?.message || 'The page snapshot did not finish.')
+        return { tree: result.tree, cssWidth: Math.round(result.cssWidth || 0), autoDarkClip: result.autoDarkClip }
+      }
+      const captured = await captureOnce()
+      const tree = await this.captureAutoDarkSnapshot(wc, captured.tree, captured.autoDarkClip)
+        ?? await this.resolveSnapshotAssets(wc, captured.tree, captured.cssWidth || size.width, size.height)
+      if (tree && size.width > 0) tree.width = size.width
+      this.emitSnapshot({ tabId: id, tree })
+    } catch (error) {
+      this.emitSnapshot({ tabId: id, error: error instanceof Error ? error.message : 'Snapshot failed' })
+    } finally {
+      restore()
+      release()
+    }
+  }
+
+  /**
+   * Prepare a repository page for Design snapshot without CDP device metrics.
+   * Prefer the Live layout as-is (innerWidth already equals the frame). Only when the view was
+   * detached / 1×1 do we pin zoom 1 + frame-sized bounds — never Emulation (that skewed rects).
+   */
+  private async ensureRepositoryCaptureLayout(page: Page): Promise<() => void> {
+    const wc = page.view.webContents
+    const width = Math.max(1, Math.round(page.viewport.width || 1280))
+    const height = Math.max(1, Math.round(page.viewport.height || 800))
+    const prevZoom = page.lastZoom
+    let prevViewBounds: Electron.Rectangle | null = null
+    let prevClipBounds: Electron.Rectangle | null = null
+    try { prevViewBounds = page.view.getBounds() } catch { /* loading */ }
+    try { if (page.clipView) prevClipBounds = page.clipView.getBounds() } catch { /* loading */ }
+    const prevLastBounds = page.lastBounds ? { ...page.lastBounds } : null
+    let resized = false
+
+    const readInner = async () => {
+      try {
+        return Number(await wc.executeJavaScript('Math.round(window.innerWidth || 0)', true)) || 0
+      } catch {
+        return 0
+      }
+    }
+
+    try {
+      await wc.executeJavaScript(
+        `(function(){var e=document.documentElement;if(e){e.style.translate='';e.style.zoom='';}})()`,
+        true
+      )
+    } catch {
+      /* ignore */
+    }
+
+    let inner = await readInner()
+    // Live already has the right CSS width via zoom = hole/frame. Leave it alone when it matches.
+    if (Math.abs(inner - width) > 8) {
+      for (let attempt = 0; attempt < 8; attempt++) {
+        try {
+          page.lastZoom = 1
+          try { wc.setZoomLevel(0) } catch { /* ignore */ }
+          wc.setZoomFactor(1)
+          const originX = prevClipBounds?.x ?? prevViewBounds?.x ?? 0
+          const originY = prevClipBounds?.y ?? prevViewBounds?.y ?? 0
+          const bounds = { x: originX, y: originY, width, height }
+          if (page.clipView) {
+            page.clipView.setBounds(bounds)
+            page.view.setBounds({ x: 0, y: 0, width, height })
+          } else {
+            page.view.setBounds(bounds)
+          }
+          page.lastBounds = bounds
+          resized = true
+          await wc.executeJavaScript(
+            `(function(){var e=document.documentElement;if(e){e.style.translate='';e.style.zoom='';}window.dispatchEvent(new Event('resize'));})()`,
+            true
+          )
+        } catch {
+          /* retry */
+        }
+        await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 500 : 160))
+        try {
+          if (Math.abs(wc.getZoomFactor() - 1) > 0.01) {
+            page.lastZoom = 1
+            wc.setZoomFactor(1)
+          }
+        } catch {
+          /* loading */
+        }
+        inner = await readInner()
+        if (Math.abs(inner - width) <= 2 && Math.abs(wc.getZoomFactor() - 1) <= 0.02) break
+      }
+    }
+
+    return () => {
+      try {
+        if (prevZoom != null) wc.setZoomFactor(prevZoom)
+        else wc.setZoomFactor(1)
+        page.lastZoom = prevZoom
+      } catch {
+        /* ignore */
+      }
+      if (resized) {
+        try {
+          if (page.clipView && prevClipBounds) page.clipView.setBounds(prevClipBounds)
+          if (prevViewBounds) page.view.setBounds(prevViewBounds)
+          page.lastBounds = prevLastBounds
+        } catch {
+          /* ignore */
+        }
+      }
+      const clipX = page.lastClipX
+      const clipY = page.lastClipY
+      page.lastClipX = Number.NaN
+      page.lastClipY = Number.NaN
+      this.applyClipOffset(page, clipX, clipY)
+    }
   }
 
   /**
@@ -502,7 +666,20 @@ export class BrowserHost {
     try {
       page.view.setVisible(true)
       await this.waitIdle(page)
-      return await this.withDesktopViewport(page, () => this.runSnapshotCapture(page, opts))
+      const size = { width: Math.round(page.viewport.width || 1280), height: Math.round(page.viewport.height || 800) }
+      return await this.withDesktopViewport(page, () => this.runSnapshotCapture(page, opts), size)
+    } finally {
+      release()
+    }
+  }
+
+  /** Read the page's colors, type, radii, shadows and components for a canvas style guide. */
+  async extractStyleGuide(id: string): Promise<PageStyleGuide> {
+    const page = this.require(id)
+    const release = await this.ensureRenderable(page)
+    try {
+      await this.waitIdle(page)
+      return await this.withDesktopViewport(page, async () => (await page.view.webContents.executeJavaScript(STYLE_GUIDE_SCRIPT, true)) as PageStyleGuide)
     } finally {
       release()
     }
@@ -514,11 +691,17 @@ export class BrowserHost {
    * a 1×1 view for the capture; the emulated desktop viewport still drives layout.
    */
   private async ensureRenderable(page: Page): Promise<() => void> {
-    if (page.attached || !this.win) return () => {}
     const win = this.win
+    // Always mark capturing so syncLayout cannot restore a zoomed hole mid-snapshot
+    // (zoom 1 + large hole = CSS layout ~3000px and a smooshed Design after scale-to-fit).
     page.capturing = true
+    if (page.attached || !win) {
+      return () => {
+        page.capturing = false
+      }
+    }
     try {
-      win.contentView.addChildView(page.view, 0)
+      win.contentView.addChildView(page.clipView || page.view, 0)
       page.view.setBounds({ x: 0, y: 0, width: 1, height: 1 })
       page.view.setVisible(true)
     } catch {
@@ -530,7 +713,7 @@ export class BrowserHost {
       page.capturing = false
       if (page.attached) return
       try {
-        win.contentView.removeChildView(page.view)
+        win.contentView.removeChildView(page.clipView || page.view)
       } catch {
         /* ignore */
       }
@@ -539,23 +722,45 @@ export class BrowserHost {
   }
 
   /**
-   * Canvas browsers are sized to their on-screen clip, so a zoomed-out or partly
-   * hidden frame lays out as a tiny mobile page. Emulate a desktop viewport for
-   * the capture so sites render their full layout (e.g. YouTube's guide).
+   * Canvas browsers are sized to their on-screen clip with a zoom factor (hole/frame).
+   * Design snapshots must lay out at the frame's CSS size with zoom 1 — otherwise a
+   * zoomed-in canvas captures ~4px type / 6px icons (Live still looks fine via zoom).
+   * Claude/agent prototypes looked correct when the canvas happened to be near zoom 1.
    */
-  private async withDesktopViewport<T>(page: Page, run: () => Promise<T>): Promise<T> {
+  private async withDesktopViewport<T>(page: Page, run: () => Promise<T>, size?: { width: number; height: number }): Promise<T> {
     const wc = page.view.webContents
-    const width = Math.max(1366, Math.round(page.viewport.width || 0))
-    const height = Math.max(900, Math.round(page.viewport.height || 0))
+    const width = Math.max(1, Math.round(size?.width ?? page.viewport.width ?? 1280))
+    const height = Math.max(1, Math.round(size?.height ?? page.viewport.height ?? 800))
     const prevZoom = page.lastZoom
+    let prevViewBounds: Electron.Rectangle | null = null
+    let prevClipBounds: Electron.Rectangle | null = null
+    try { prevViewBounds = page.view.getBounds() } catch { /* loading */ }
+    try { if (page.clipView) prevClipBounds = page.clipView.getBounds() } catch { /* loading */ }
+    const prevLastBounds = page.lastBounds ? { ...page.lastBounds } : null
     let attachedHere = false
     let emulated = false
-    try {
+    let resized = false
+    const pin = async () => {
+      // lastZoom first so the zoom-changed handler cannot put the canvas zoom back.
+      page.lastZoom = 1
+      try { wc.setZoomLevel(0) } catch { /* ignore */ }
+      wc.setZoomFactor(1)
+      const originX = prevClipBounds?.x ?? prevViewBounds?.x ?? 0
+      const originY = prevClipBounds?.y ?? prevViewBounds?.y ?? 0
+      const bounds = { x: originX, y: originY, width, height }
+      if (page.clipView) {
+        page.clipView.setBounds(bounds)
+        page.view.setBounds({ x: 0, y: 0, width, height })
+      } else {
+        page.view.setBounds(bounds)
+      }
+      page.lastBounds = bounds
+      resized = true
       if (!wc.debugger.isAttached()) {
         wc.debugger.attach('1.3')
         attachedHere = true
       }
-      wc.setZoomFactor(1)
+      // Zoom must already be 1 before metrics override — otherwise rects come back at 1/zoom.
       await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
         width,
         height,
@@ -563,13 +768,53 @@ export class BrowserHost {
         mobile: false
       })
       emulated = true
+      try {
+        await wc.debugger.sendCommand('Emulation.setPageScaleFactor', { pageScaleFactor: 1 })
+      } catch {
+        /* older Chromium */
+      }
       await wc.executeJavaScript(
-        `(function(){var e=document.documentElement;if(e)e.style.translate='';window.dispatchEvent(new Event('resize'));})()`,
+        `(function(){
+          var e=document.documentElement;
+          if(e){ e.style.translate=''; e.style.zoom=''; e.style.transform=''; }
+          window.dispatchEvent(new Event('resize'));
+        })()`,
         true
       )
-      await new Promise((resolve) => setTimeout(resolve, 900))
+    }
+    try {
+      // Emulation can make innerWidth look like 1280 while Electron zoom is still 2.7 —
+      // getBoundingClientRect then returns ~1/zoom sizes (4px type). Require zoom≈1 too.
+      for (let attempt = 0; attempt < 12; attempt++) {
+        try {
+          await pin()
+        } catch {
+          /* fall through and re-check */
+        }
+        await new Promise((resolve) => setTimeout(resolve, attempt === 0 ? 500 : 180))
+        let zoom = 1
+        try {
+          zoom = wc.getZoomFactor()
+          if (Math.abs(zoom - 1) > 0.01) {
+            page.lastZoom = 1
+            wc.setZoomFactor(1)
+            zoom = wc.getZoomFactor()
+          }
+        } catch {
+          /* loading */
+        }
+        let inner = 0
+        try {
+          inner = Number(
+            await wc.executeJavaScript('Math.round(window.innerWidth || 0)', true)
+          )
+        } catch {
+          inner = 0
+        }
+        if (Math.abs(zoom - 1) <= 0.02 && Math.abs(inner - width) <= 2) break
+      }
     } catch {
-      /* fall back to the live viewport */
+      /* fall back to whatever pin managed to apply */
     }
     try {
       return await run()
@@ -590,8 +835,19 @@ export class BrowserHost {
       }
       try {
         if (prevZoom != null) wc.setZoomFactor(prevZoom)
+        else wc.setZoomFactor(1)
+        page.lastZoom = prevZoom
       } catch {
         /* ignore */
+      }
+      if (resized) {
+        try {
+          if (page.clipView && prevClipBounds) page.clipView.setBounds(prevClipBounds)
+          if (prevViewBounds) page.view.setBounds(prevViewBounds)
+          page.lastBounds = prevLastBounds
+        } catch {
+          /* ignore */
+        }
       }
       const clipX = page.lastClipX
       const clipY = page.lastClipY
@@ -659,7 +915,7 @@ export class BrowserHost {
     }
 
     const tree = await this.resolveSnapshotAssets(
-      page,
+      wc,
       result.tree,
       result.cssWidth || 0,
       result.cssHeight || 0
@@ -868,6 +1124,8 @@ export class BrowserHost {
       await wc.debugger.sendCommand('Emulation.setAutoDarkModeOverride', {
         enabled: this.theme === 'dark'
       })
+      if (this.theme === 'dark') this.autoDarkPages.add(wc)
+      else this.autoDarkPages.delete(wc)
       // Emulation clears on detach, so stay attached in dark mode only.
       if (this.theme === 'light' && ((wc as WebContents & { __vantaThemeDebugger?: boolean }).__vantaThemeDebugger || owned)) {
         wc.debugger.detach()
@@ -881,7 +1139,7 @@ export class BrowserHost {
   private detach(page: Page): void {
     if (!this.win) return
     try {
-      this.win.contentView.removeChildView(page.view)
+      this.win.contentView.removeChildView(page.clipView || page.view)
     } catch {
       /* ignore */
     }
@@ -948,8 +1206,8 @@ export class BrowserHost {
    * (no CORS), then crop anything still unreadable (icons, tainted canvases) out of
    * page screenshots — scrolling so below-the-fold crops aren't blank.
    */
-  private async resolveSnapshotAssets(
-    page: Page,
+  async resolveSnapshotAssets(
+    wc: WebContents,
     tree: SnapshotNode,
     cssWidth: number,
     cssHeight: number
@@ -961,15 +1219,15 @@ export class BrowserHost {
     }
     visit(tree as SnapAsset)
     await Promise.all([
-      this.fetchSnapshotImages(page, all.filter((node) => node.fetchSrc)),
-      this.resolveMaskIcons(page, all.filter((node) => node.maskSrc && node.maskColor))
+      this.fetchSnapshotImages(wc, all.filter((node) => node.fetchSrc)),
+      this.resolveMaskIcons(wc, all.filter((node) => node.maskSrc && node.maskColor))
     ])
     const shots = all.filter(
       (node) => node.shot && node.kind === 'image' && !(node.fill?.type === 'image' && node.fill.dataUrl)
     )
     if (shots.length && cssWidth >= 1 && cssHeight >= 1) {
       try {
-        await this.cropSnapshotShots(page, shots)
+        await this.cropSnapshotShots(wc, shots)
       } catch {
         /* screenshot unavailable; layers still paste */
       }
@@ -986,9 +1244,9 @@ export class BrowserHost {
   }
 
   /** CSS-mask icons (an SVG shape painted with background-color) become colored vectors. */
-  private async resolveMaskIcons(page: Page, nodes: SnapAsset[]): Promise<void> {
+  private async resolveMaskIcons(wc: WebContents, nodes: SnapAsset[]): Promise<void> {
     if (!nodes.length) return
-    const ses = page.view.webContents.session
+    const ses = wc.session
     const cache = new Map<string, Promise<string | null>>()
     let cursor = 0
     const worker = async () => {
@@ -1012,9 +1270,9 @@ export class BrowserHost {
     await Promise.all(Array.from({ length: Math.min(6, nodes.length) }, () => worker()))
   }
 
-  private async fetchSnapshotImages(page: Page, nodes: SnapAsset[]): Promise<void> {
+  private async fetchSnapshotImages(wc: WebContents, nodes: SnapAsset[]): Promise<void> {
     if (!nodes.length) return
-    const ses = page.view.webContents.session
+    const ses = wc.session
     const cache = new Map<string, Promise<string | null>>()
     const load = (url: string, edge: number) => {
       let pending = cache.get(url)
@@ -1035,14 +1293,21 @@ export class BrowserHost {
         if (!data) continue
         if (!node.fetchBg) node.kind = 'image'
         node.fill = { type: 'image', dataUrl: data }
+        if (!node.fetchBg && data.startsWith('data:image/svg+xml;base64,')) {
+          try {
+            const source = Buffer.from(data.slice('data:image/svg+xml;base64,'.length), 'base64').toString('utf8')
+            node.svg = prepareSvg(source, `sv${(svgScopeSeq++).toString(36)}${Date.now().toString(36)}`)
+          } catch {
+            /* keep the image fill */
+          }
+        }
         delete node.shot
       }
     }
     await Promise.all(Array.from({ length: Math.min(8, nodes.length) }, () => worker()))
   }
 
-  private async cropSnapshotShots(page: Page, shots: SnapAsset[]): Promise<void> {
-    const wc = page.view.webContents
+  private async cropSnapshotShots(wc: WebContents, shots: SnapAsset[]): Promise<void> {
     type View = { x: number; y: number; w: number; h: number }
     const readView = async (): Promise<View> =>
       (await wc.executeJavaScript(
@@ -1129,6 +1394,28 @@ export class BrowserHost {
     for (const node of pending) crop(first, node, start)
   }
 
+  private async captureAutoDarkSnapshot(wc: WebContents, tree: SnapshotNode, clip?: Electron.Rectangle): Promise<SnapshotNode | null> {
+    if (this.theme !== 'dark' || !this.autoDarkPages.has(wc) || !clip) return null
+    if (clip.width < 1 || clip.height < 1 || clip.width * clip.height > 16_000_000) return null
+    try {
+      // Chromium's automatic darkening is applied during painting, after computed CSS is read.
+      const { data } = await wc.debugger.sendCommand('Page.captureScreenshot', {
+        format: 'png',
+        captureBeyondViewport: true,
+        clip: { ...clip, scale: 1 }
+      }) as { data?: string }
+      if (!data) return null
+      return {
+        kind: 'image', tag: tree.tag, name: tree.name,
+        x: tree.x, y: tree.y, width: clip.width, height: clip.height,
+        fill: { type: 'image', dataUrl: `data:image/png;base64,${data}` },
+        children: []
+      }
+    } catch {
+      return null
+    }
+  }
+
   private async pollSnapshot(): Promise<void> {
     const id = this.snapshotId
     if (!id) return
@@ -1141,13 +1428,18 @@ export class BrowserHost {
       )) as {
         status?: string
         tree?: SnapshotNode
+        autoDarkClip?: Electron.Rectangle
         cssWidth?: number
         cssHeight?: number
         message?: string
       } | null
       if (!result?.status || result.status === 'pending') return
       if (result.status === 'ready' && result.tree) {
-        const tree = await this.resolveSnapshotAssets(page, result.tree, result.cssWidth || 0, result.cssHeight || 0)
+        const wc = page.view.webContents
+        const tree = await this.captureAutoDarkSnapshot(wc, result.tree, result.autoDarkClip)
+          ?? await this.resolveSnapshotAssets(wc, result.tree, result.cssWidth || 0, result.cssHeight || 0)
+        const frameW = Math.round(page.viewport.width || 0)
+        if (tree && frameW > 0) tree.width = frameW
         this.emitSnapshot({ tabId: id, tree })
         this.setSnapshot(null)
         return
@@ -1188,6 +1480,25 @@ export class BrowserHost {
       await new Promise((resolve) => setTimeout(resolve, 120))
     }
     await new Promise((resolve) => setTimeout(resolve, 160))
+    // SPA apps often finish "loading" before the real UI paints. Wait briefly for body content
+    // so Design snapshots are not empty white shells.
+    try {
+      const wc = page.view.webContents
+      const settleUntil = Date.now() + Math.min(2500, Math.max(400, timeoutMs - (Date.now() - started)))
+      while (Date.now() < settleUntil) {
+        const ready = await wc.executeJavaScript(`(() => {
+          const body = document.body
+          if (!body) return false
+          if ((body.innerText || '').trim().length > 20) return true
+          if (body.querySelector('img, svg, canvas, video, input, button, a[href], [role="main"], main')) return true
+          return body.children.length > 1
+        })()`, true)
+        if (ready) break
+        await new Promise((resolve) => setTimeout(resolve, 200))
+      }
+    } catch {
+      /* navigated or destroyed mid-wait */
+    }
   }
 }
 
@@ -1201,6 +1512,7 @@ type SnapAsset = SnapshotNode & {
 }
 
 let maskSeq = 0
+let svgScopeSeq = 0
 
 async function fetchSvgText(ses: Session, url: string): Promise<string | null> {
   try {
